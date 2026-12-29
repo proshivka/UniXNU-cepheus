@@ -1,0 +1,116 @@
+"""Pack a cepheus Mu boot v1 image with a read-only UniXNU FAT initrd.
+
+Requires mtools and uefi_firmware. Firmware must support UNXNFAT1.
+"""
+import argparse
+import hashlib
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import tempfile
+
+from uefi_firmware import efi_compressor as efi
+
+MIB = 1 << 20
+CONFIG = """version = 1
+[boot]
+timeout = 3
+fallback_timeout = 5
+default = "console"
+[kits]
+autoload = false
+[ui]
+title = "Mi 9 XNU console"
+console = "auto"
+[[entry]]
+id = "console"
+title = "XNU RAM console"
+type = "xnu"
+path = "Payloads/kernel.macho"
+initrd = "Payloads/ramdisk.img"
+args = "-v serial=3 debug=0x14e -enable_kprintf_spam sheng-smp=0 rd=md0"
+"""
+
+
+def digest(kernel: bytes, ramdisk: bytes) -> bytes:
+    h = hashlib.sha1()
+    for data in (kernel, ramdisk, b"", b""):
+        h.update(data)
+        h.update(struct.pack("<I", len(data)))
+    return h.digest()
+
+
+def repack(image: bytes, ramdisk: bytes) -> bytes:
+    size, _, old, _, second, _, _, page, version = struct.unpack_from("<9I", image, 8)
+    if (image[:8], page, version, second, old) != (b"ANDROID!", 2048, 1, 0, 5):
+        raise ValueError("Expected unmodified cepheus UEFI v1 image")
+    offset = page + size + (-size % page)
+    kernel = image[page:page + size]
+    if (len(image) != offset + page or image[offset:offset+5] != b"dummy"
+            or image[576:596] != digest(kernel, b"dummy") or any(image[1632:1644])):
+        raise ValueError("Unexpected boot sections or checksum")
+    if not 0 < len(ramdisk) <= 24 * MIB:
+        raise ValueError("Packed initrd exceeds the tested recovery footprint")
+    result = bytearray(image[:offset])
+    struct.pack_into("<I", result, 16, len(ramdisk))
+    result[576:596] = digest(kernel, ramdisk)
+    return bytes(result) + ramdisk + bytes(-len(ramdisk) % page)
+
+
+def pack(fat: bytes) -> bytes:
+    count = len(fat) // MIB
+    result = bytearray(struct.pack("<8sQII", b"UNXNFAT1", len(fat), MIB, count))
+    result.extend(bytes(count * 8))
+    for index in range(count):
+        raw = fat[index*MIB:(index+1)*MIB]
+        data = efi.EfiCompress(raw, len(raw))
+        if efi.EfiDecompress(data, len(data)) != raw:
+            raise ValueError(f"EFI round trip failed for chunk {index}")
+        struct.pack_into("<II", result, 24 + 8*index, len(result), len(data))
+        result.extend(data)
+        result.extend(bytes(-len(result) % 8))
+    return bytes(result) + bytes(-len(result) % 512)
+
+
+def payload(work: Path, kernel: Path, adt: Path) -> bytes:
+    folder = work / "EFI/UniXNU/Payloads"
+    folder.mkdir(parents=True)
+    (folder.parent / "unixnu.toml").write_text(CONFIG)
+    (folder / "kernel.macho").write_bytes(kernel.read_bytes())
+    original = adt.read_bytes()
+    if original.count(b"rd=ufsroot0\0") != 1:
+        raise ValueError("Expected stock cepheus ADT boot arguments")
+    # Keep the ADT property length and alignment intact.
+    fixed = work / "console.adt"
+    fixed.write_bytes(original.replace(b"rd=ufsroot0\0", b"rd=md0".ljust(12, b"\0")))
+    subprocess.run([sys.executable, str(Path(__file__).with_name("adt-add-ramdisk.py")),
+                    str(fixed), str(folder / "kernel.macho.adt")], check=True)
+    fat = work / "fat.img"
+    for target, size in ((fat, 96), (folder / "ramdisk.img", 4)):
+        subprocess.run(["mformat", "-i", str(target), "-C", "-T", str(size*2048),
+                        "-v", "CONSOLE", "::"], check=True)
+    subprocess.run(["mcopy", "-i", str(fat), "-s", str(work / "EFI"), "::/"], check=True)
+    for file in folder.parent.rglob("*"):
+        if file.is_file():
+            actual = subprocess.check_output(["mtype", "-i", str(fat), "::/" + str(file.relative_to(work))])
+            if actual != file.read_bytes():
+                raise ValueError(f"FAT verification failed for {file.name}")
+    return pack(fat.read_bytes())
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("firmware", "kernel", "adt", "output"):
+        parser.add_argument(name, type=Path)
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory() as tmp:
+        data = payload(Path(tmp), args.kernel, args.adt)
+        image = repack(args.firmware.read_bytes(), data)
+        with args.output.open("xb") as out:
+            out.write(image)
+        print(f"{len(image)} bytes, SHA256 {hashlib.sha256(image).hexdigest()}")
+
+
+if __name__ == "__main__":
+    main()

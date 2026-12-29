@@ -1,0 +1,43 @@
+"""Run with python -m unittest discover -s scripts -p test_pack_console.py."""
+from pathlib import Path
+import runpy
+import struct
+import unittest
+
+from uefi_firmware import efi_compressor
+
+api = runpy.run_path(str(Path(__file__).with_name("pack-console.py")))
+
+
+class ConsoleImageTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.template = bytearray(6144)
+        struct.pack_into("<8s9I", self.template, 0, b"ANDROID!", 4, 0, 5, 0, 0, 0, 0, 2048, 1)
+        self.template[2048:2052] = b"UEFI"
+        self.template[4096:4101] = b"dummy"
+        self.template[576:596] = api["digest"](b"UEFI", b"dummy")
+
+    def test_round_trip(self) -> None:
+        raw = bytes(range(256)) * 4096 + bytes(1048576)
+        payload = api["pack"](raw)
+        result = api["repack"](self.template, payload)
+        self.assertEqual(len(result) % 2048, 0)
+        self.assertEqual(result[2048:4096], self.template[2048:4096])
+        size, = struct.unpack_from("<I", result, 16)
+        self.assertEqual(size % 512, 0)
+        disk = result[4096:4096+size]
+        self.assertEqual(struct.unpack_from("<8sQII", disk), (b"UNXNFAT1", len(raw), 1048576, 2))
+        restored = bytearray()
+        for index in range(2):
+            start, length = struct.unpack_from("<II", disk, 24 + index*8)
+            restored.extend(efi_compressor.EfiDecompress(disk[start:start+length], length))
+        self.assertEqual(restored, raw)
+
+    def test_corrupt_firmware(self) -> None:
+        self.template[2048] ^= 1
+        with self.assertRaises(ValueError):
+            api["repack"](self.template, bytes(512))
+
+    def test_oversize(self) -> None:
+        with self.assertRaises(ValueError):
+            api["repack"](self.template, bytes(25 << 20))
