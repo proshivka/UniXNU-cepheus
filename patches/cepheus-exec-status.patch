@@ -1,0 +1,9 @@
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -7195,4 +7195,6 @@
+ 	}
+ 
++	extern void nabu_mark_num(const char *, unsigned long, unsigned int);
++	nabu_mark_num("exec errno=", (unsigned long)error, 2000);
+ 	panic("Process 1 exec of %s failed, errno %d", ((i == 0) ? "<null>" : init_programs[i - 1]), error);
+ }
