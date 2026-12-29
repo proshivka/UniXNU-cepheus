@@ -67,7 +67,20 @@ jobs:
 
       - name: Include read-only FDT initrd block driver
         run: |
+          # Use the chunked FAT driver without changing the loader ABI.
+          git -C unixnu-umbrella fetch --depth 1 origin 114d5fa7cfd0a8108a5c40e95dea0fd6c6aa1197
+          git -C unixnu-umbrella checkout FETCH_HEAD -- package/UniXNUPkg/Driver/UniXNURamDiskDxe
           cd uefi-sheng/Platforms/Xiaomi/cepheusPkg
+          # Reserve the RAM between DBI Dump and HYP for ABL's initrd.
+          python3 - <<'PYMAP'
+          from pathlib import Path
+          p = Path("Library/MemoryMapLib/MemoryMapLib.c")
+          data = p.read_bytes()
+          anchor = b'  {"HYP",'
+          assert data.count(anchor) == 1
+          entry = b'  {"Boot Initrd", 0x83722000, 0x01FDE000, AddMem, SYS_MEM, SYS_MEM_CAP, Reserv, WRITE_BACK_XN},\r\n'
+          p.write_bytes(data.replace(anchor, entry + anchor))
+          PYMAP
           driver=UniXNUPkg/Driver/UniXNURamDiskDxe/UniXNURamDiskDxe.inf
           sed -i "/UniXNUDxe.inf/a\  $driver" cepheus.dsc
           sed -i "/UniXNUDxe.inf/a\  INF $driver" cepheus.fdf
