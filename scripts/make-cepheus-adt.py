@@ -101,6 +101,7 @@ def main():
                         help='Actual observed DRAM size, e.g. 0x1C0000000 for 7 GiB')
     parser.add_argument('--owned-memory-size', type=lambda value: int(value, 0), default=None,
                         help='Explicit DarwinBoot contiguous window request, 256 MiB..8 GiB in 2 MiB steps')
+    parser.add_argument('--root-device', choices=('ufsroot0', 'md0'), default='ufsroot0')
     parser.add_argument('--root-match-volume-uuid', default=None,
                         help='/chosen/root-matching: select the root by the UUID of an IOMedia')
     parser.add_argument('--unique-chip-id', type=lambda value: int(value, 16), default=None,
@@ -170,7 +171,7 @@ def main():
                         # clears it when -enable_kprintf_spam is present in boot-args.
                         # Without this property the kernel prints nothing at all and
                         # the boot log is invisible by design.
-        ('boot-args', b'-enable_kprintf_spam rd=ufsroot0\0'),
+                        ('boot-args', f'-enable_kprintf_spam rd={args.root_device}\0'.encode('ascii')),
                         ('osenvironment', b'main\0'),
                         *([('certificate-production-status', struct.pack('<I', 0)), ('effective-production-status-ap', struct.pack('<I', 0)),
                            ('certificate-security-mode', struct.pack('<I', 1)), ('effective-security-mode-sep', struct.pack('<I', 1))]
