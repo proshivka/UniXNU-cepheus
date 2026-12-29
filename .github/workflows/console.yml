@@ -1,10 +1,16 @@
 name: Cepheus XNU 10063 console
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        type: choice
+        default: macos-26
+        options: [macos-26, macos-26-intel]
 permissions:
   contents: read
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 60
     env:
       UNIXNU_DEBUG_LDFILELIST: "1"
@@ -64,7 +70,8 @@ jobs:
       - name: Fetch pinned UniXNU and select kernel dependencies only
         run: |
           git init UniXNU
-          git -C UniXNU fetch --depth 1 https://github.com/Lux12138/UniXNU.git 2d850946ae4858fccafb4ecd80bf29acb0304b4f
+          git -C UniXNU remote add origin https://github.com/Lux12138/UniXNU.git
+          git -C UniXNU fetch --depth 1 origin 2d850946ae4858fccafb4ecd80bf29acb0304b4f
           git -C UniXNU checkout --detach FETCH_HEAD
           git -C UniXNU submodule update --init --recursive --depth 1
           sed -i '' 's/"OS", "Cryptex1,SystemOS"//' board.toml
@@ -205,7 +212,7 @@ jobs:
           mkdir console
           cp UniXNU/out/cepheus/kernel/kernel.macho console/
           file console/kernel.macho
-          xcrun lipo -verify_arch arm64 console/kernel.macho
+          xcrun lipo console/kernel.macho -verify_arch arm64
           python3 scripts/make-cepheus-adt.py --dram-size 0x180000000 --owned-memory-size 0x20000000 --cpu-regs 0 --ipad-identity --output console/kernel.macho.adt
           cd console
           shasum -a 256 kernel.* > SHA256SUMS
