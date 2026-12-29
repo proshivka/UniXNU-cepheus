@@ -7,3 +7,29 @@
 +	nabu_mark_num("exec errno=", (unsigned long)error, 2000);
  	panic("Process 1 exec of %s failed, errno %d", ((i == 0) ? "<null>" : init_programs[i - 1]), error);
  }
+--- a/bsd/kern/kern_exit.c
++++ b/bsd/kern/kern_exit.c
+@@ -1862,4 +1862,23 @@
+ 	}
+ 
++	/* Keep the PID 1 exit report below the wrapping console and ESR rows. */
++	if (p == initproc) {
++		extern void nabu_mark_text(const char *, unsigned int);
++		char line[64];
++		snprintf(line, sizeof(line), "PID1 %.16s main=%d", p->p_name, initproc_spawned);
++		nabu_mark_text(line, 1930);
++		snprintf(line, sizeof(line), "signal=%d exit=%d", WTERMSIG(rv), WEXITSTATUS(rv));
++		nabu_mark_text(line, 2000);
++		if (p->p_exit_reason != OS_REASON_NULL) {
++			snprintf(line, sizeof(line), "namespace=%u", (unsigned)p->p_exit_reason->osr_namespace);
++			nabu_mark_text(line, 2070);
++			snprintf(line, sizeof(line), "code=0x%llx", (unsigned long long)p->p_exit_reason->osr_code);
++			nabu_mark_text(line, 2140);
++			nabu_mark_text(exit_reason_desc ? exit_reason_desc : "no description", 2210);
++		} else {
++			nabu_mark_text("no exit reason", 2070);
++		}
++	}
++
+ 	proc_crash_coredump(p);
+ 
