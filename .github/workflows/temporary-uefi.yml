@@ -70,6 +70,19 @@ jobs:
           # Use the chunked FAT driver without changing the loader ABI.
           git -C unixnu-umbrella fetch --depth 1 origin 114d5fa7cfd0a8108a5c40e95dea0fd6c6aa1197
           git -C unixnu-umbrella checkout FETCH_HEAD -- package/UniXNUPkg/Driver/UniXNURamDiskDxe
+          # This board uses ABL's FDT only. The other platform's fixed
+          # mailbox address is outside the initial cepheus MMU mapping.
+          python3 - <<'PYFDT'
+          from pathlib import Path
+          p = Path("unixnu-umbrella/package/UniXNUPkg/Driver/UniXNURamDiskDxe/UniXNURamDiskDxe.c")
+          s = p.read_text()
+          start = s.index("  CONST UINT64 *Mailbox =")
+          end = s.index("    Chosen = FdtPathOffset", start)
+          s = s[:start] + "  {\n" + s[end:]
+          s = s.replace("if (End <= Start) {", "if (End <= Start || Start < 0x83722000ULL || End > 0x85700000ULL) {")
+          assert "Mailbox[" not in s and "0x85700000ULL" in s
+          p.write_text(s)
+          PYFDT
           cd uefi-sheng/Platforms/Xiaomi/cepheusPkg
           # Reserve the RAM between DBI Dump and HYP for ABL's initrd.
           python3 - <<'PYMAP'
