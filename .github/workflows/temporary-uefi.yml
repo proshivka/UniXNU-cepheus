@@ -1,0 +1,104 @@
+name: Cepheus temporary UEFI
+on: workflow_dispatch
+permissions:
+  contents: read
+env:
+  CI_BUILD: true
+  CLANGPDB_AARCH64_PREFIX: aarch64-linux-gnu-
+  # Pinned commit of UniXNU/uefi-sheng the overlay patch is generated against.
+  UEFI_REF: 0eb4514db0744b8136a3897ab1af93b713c2c27b
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: sxl47/uefi-cepheus
+          ref: e81d3f21125bf363a4ac7518167f1a6972598956
+          persist-credentials: false
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential lld uuid-dev nasm \
+            gcc-aarch64-linux-gnu clang llvm python3-pip gettext \
+            mono-devel ca-certificates
+
+      - name: Clone uefi-sheng (pinned)
+        run: |
+          git clone https://github.com/UniXNU/uefi-sheng.git
+          git -C uefi-sheng checkout "${UEFI_REF}"
+
+      - name: Install python dependencies
+        run: |
+          python3 -m pip install --break-system-packages -r uefi-sheng/pip-requirements.txt
+
+      - name: Initialize firmware submodules
+        run: git -C uefi-sheng submodule update --init --depth 1
+      - name: Assemble UniXNU tree and apply overlay
+        run: |
+          git init unixnu-umbrella
+          git -C unixnu-umbrella remote add origin https://github.com/UniXNU/UniXNU.git
+          git -C unixnu-umbrella fetch --depth 1 origin 285a4ea18215a0c7834e80cfdea21e7e6144cdf7
+          git -C unixnu-umbrella checkout --detach FETCH_HEAD
+          git -C unixnu-umbrella submodule update --init --depth 1 drivers/DarwinBoot
+          # Mu_Basecore nested submodules (libfdt etc.) are needed by BaseFdtLib.
+          git -C uefi-sheng/Mu_Basecore submodule update --init --depth 1
+          # PackagesPath entries added by the overlay; relative symlinks into the umbrella.
+          ln -s ../unixnu-umbrella/package uefi-sheng/UniXNU-Pkg-Tree
+          ln -s ../unixnu-umbrella/drivers/DarwinBoot uefi-sheng/DarwinBoot-Tree
+          git -C uefi-sheng apply ../overlay/unixnu-fv.patch
+          # Diagnostics patch, applied inside the DarwinBoot submodule (its own
+          # git repo, so -p1 is relative to DarwinBootPkg/'s parent).
+          #
+          # It must apply exactly: if upstream moved these lines the build has
+          # to stop here rather than silently ship an image whose hand-off log
+          # is still hidden behind the marker bar.
+          git -C unixnu-umbrella/drivers/DarwinBoot apply --check \
+            "$GITHUB_WORKSPACE/overlay/darwinboot-diag.patch"
+          git -C unixnu-umbrella/drivers/DarwinBoot apply \
+            "$GITHUB_WORKSPACE/overlay/darwinboot-diag.patch"
+          echo "--- darwinboot diagnostics patch ---"
+          git -C unixnu-umbrella/drivers/DarwinBoot diff --stat
+          echo "--- patched PackagesPath ---"
+          sed -n '30,45p' uefi-sheng/Platforms/Xiaomi/cepheusPkg/DeviceBuild.py
+
+      - name: Include read-only FDT initrd block driver
+        run: |
+          cd uefi-sheng/Platforms/Xiaomi/cepheusPkg
+          driver=UniXNUPkg/Driver/UniXNURamDiskDxe/UniXNURamDiskDxe.inf
+          sed -i "/UniXNUDxe.inf/a\  $driver" cepheus.dsc
+          sed -i "/UniXNUDxe.inf/a\  INF $driver" cepheus.fdf
+          grep -F "$driver" cepheus.dsc
+          grep -F "$driver" cepheus.fdf
+      - name: Build UniXNU cepheus UEFI
+        # No continue-on-error: this image is the whole point of the repository,
+        # and a silent failure used to leave the stock image looking like the
+        # only artifact of a "successful" run.
+        run: |
+          cd uefi-sheng
+          python3 build_uefi.py -d cepheus -r DEBUG -c
+          mv Mu-cepheus.img ../Mu-cepheus-unixnu.img
+
+      - name: Verify the image carries the UniXNU boot stack
+        run: |
+          cd uefi-sheng
+          echo "--- UniXNU components actually built ---"
+          # Do not depend on BASE_NAME: check by package path.
+          find Build -path '*UniXNUPkg*' -name '*.efi' | sort | tee /tmp/unixnu.txt
+          find Build -path '*DarwinBootPkg*' -name '*.efi' | sort | tee /tmp/darwin.txt
+          [ "$(wc -l < /tmp/unixnu.txt)" -ge 2 ] || { echo "::error::UniXNU app/driver were not built"; exit 1; }
+          grep -q 'Application/UniXNU' /tmp/unixnu.txt || { echo "::error::UniXNU menu application missing"; exit 1; }
+          grep -q 'Driver/UniXNUDxe' /tmp/unixnu.txt || { echo "::error::UniXNUDxe missing"; exit 1; }
+          [ "$(wc -l < /tmp/darwin.txt)" -ge 1 ] || { echo "::error::DarwinBoot was not built"; exit 1; }
+          size=$(stat -c%s ../Mu-cepheus-unixnu.img)
+          grep -q UniXNURamDiskDxe /tmp/unixnu.txt
+          test "$size" -gt 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cepheus-uefi
+          path: Mu-cepheus-unixnu.img
+          if-no-files-found: error
+          retention-days: 7
