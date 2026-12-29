@@ -33,3 +33,23 @@
 +
  	proc_crash_coredump(p);
  
+--- a/osfmk/arm64/sleh.c
++++ b/osfmk/arm64/sleh.c
+@@ -1230,6 +1230,17 @@
+ 	mach_exception_data_type_t codes[2]  = {EXC_ARM_BREAKPOINT};
+ 	mach_msg_type_number_t     numcodes  = 2;
+ 
++	/* Show the last PID 1 user breakpoint before normal exception delivery. */
++	if (!PSR64_IS_KERNEL(get_saved_state_cpsr(state))) {
++		extern int proc_selfpid(void);
++		extern void nabu_mark_num(const char *, unsigned long, unsigned int);
++		if (proc_selfpid() == 1) {
++			nabu_mark_num("USR ESR=", esr, 1560);
++			nabu_mark_num("USR EC=", ESR_EC(esr), 1650);
++			nabu_mark_num("USR PC=", (unsigned long)get_saved_state_pc(state), 1740);
++			nabu_mark_num("USR LR=", (unsigned long)get_saved_state_lr(state), 1820);
++		}
++	}
+ 	boot_progress_user_breakpoint(state, esr);
+ #if __has_feature(ptrauth_calls)
+ 	if (ESR_EC(esr) == ESR_EC_BRK_AARCH64 &&

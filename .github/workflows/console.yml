@@ -234,6 +234,9 @@ jobs:
             grep -aFq 'PID1 %.16s main=%d' console/kernel.macho
             grep -aFq 'signal=%d exit=%d' console/kernel.macho
             grep -aFq 'code=0x%llx' console/kernel.macho
+            for marker in 'USR ESR=' 'USR EC=' 'USR PC=' 'USR LR='; do
+              grep -aFq "$marker" console/kernel.macho
+            done
           fi
           cd console
           shasum -a 256 kernel.* > SHA256SUMS
