@@ -73,6 +73,11 @@ jobs:
           git -C UniXNU remote add origin https://github.com/Lux12138/UniXNU.git
           git -C UniXNU fetch --depth 1 origin 2d850946ae4858fccafb4ecd80bf29acb0304b4f
           git -C UniXNU checkout --detach FETCH_HEAD
+          # unixnu fetch repeats submodule update. Limit both passes to
+          # dependencies used by the console build (no GPU or Metal).
+          for module in drivers/{ArmCpu,ArmDTPlatform,NativeAES,NativeRamBlock,NativeUfs} kits/{NativePrelink,VerifiedRoot}; do
+            git -C UniXNU config --add submodule.active "$module"
+          done
           git -C UniXNU submodule update --init --recursive --depth 1
           sed -i '' 's/"OS", "Cryptex1,SystemOS"//' board.toml
       - name: Select defconfig
