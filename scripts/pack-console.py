@@ -4,6 +4,10 @@ Requires mtools and uefi_firmware. Firmware must support UNXNFAT1.
 """
 import argparse
 import hashlib
+import lzma
+import re
+import uuid
+import zlib
 from pathlib import Path
 import struct
 import subprocess
@@ -39,6 +43,26 @@ def digest(kernel: bytes, ramdisk: bytes) -> bytes:
         h.update(data)
         h.update(struct.pack("<I", len(data)))
     return h.digest()
+
+
+def verify_firmware(image: bytes) -> None:
+    """Check the compressed FV, since the stock boot header is identical."""
+    size, = struct.unpack_from("<I", image, 8)
+    decoder = zlib.decompressobj(31)
+    fd = decoder.decompress(image[2048:2048+size], 4 * MIB)
+    if not decoder.eof or b"Boot Initrd" not in fd:
+        raise ValueError("Missing cepheus initrd reservation")
+    guid = uuid.UUID("ee4e5898-3914-4259-9d6e-dc7bd79403cf").bytes_le
+    for match in re.finditer(re.escape(guid), fd):
+        offset = match.end()
+        if fd[offset:offset+4] != bytes.fromhex("18000100"):
+            continue
+        decoder_lz = lzma.LZMADecompressor(memlimit=64 * MIB)
+        volume = decoder_lz.decompress(fd[offset+4:], max_length=16 * MIB)
+        markers = (b"UNXNFAT1", b"UniXNURamDiskDxe", b"DarwinBoot", b"UniXNUDxe")
+        if decoder_lz.eof and all(marker in volume for marker in markers):
+            return
+    raise ValueError("Missing UniXNU compressed initrd support")
 
 
 def repack(image: bytes, ramdisk: bytes) -> bytes:
@@ -104,9 +128,11 @@ def main() -> None:
     for name in ("firmware", "kernel", "adt", "output"):
         parser.add_argument(name, type=Path)
     args = parser.parse_args()
+    firmware = args.firmware.read_bytes()
+    verify_firmware(firmware)
     with tempfile.TemporaryDirectory() as tmp:
         data = payload(Path(tmp), args.kernel, args.adt)
-        image = repack(args.firmware.read_bytes(), data)
+        image = repack(firmware, data)
         with args.output.open("xb") as out:
             out.write(image)
         print(f"{len(image)} bytes, SHA256 {hashlib.sha256(image).hexdigest()}")

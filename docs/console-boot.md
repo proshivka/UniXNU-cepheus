@@ -11,7 +11,7 @@ python3 scripts/pack-console.py firmware/Mu-cepheus-unixnu.img \
   console/kernel.macho console/kernel.macho.adt cepheus-console.img
 ```
 
-The packer checks the boot v1 layout, the original image ID, FAT file contents and each compressed chunk. It cannot verify the firmware's internal modules. The firmware expects ABL to place the initrd between DBI Dump and HYP. A different bootloader layout may cause payload discovery to fail.
+The packer checks the boot v1 layout, the original image ID, FAT file contents and each compressed chunk. It checks the firmware volume for the required loader and compressed initrd markers. These checks do not authenticate the firmware. The firmware expects ABL to place the initrd between DBI Dump and HYP. A different bootloader layout may cause payload discovery to fail.
 
 Before a temporary boot confirm the target is an unlocked Mi 9 in bootloader fastboot. Record the screen from another device. ADB will disconnect. The diagnostic sequence is the UniXNU menu, DarwinBoot video and entry addresses, a green bar along the bottom, then kernel output. Only the last stage demonstrates XNU execution. A hang may require holding Power to restart.
 
