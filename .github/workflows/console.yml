@@ -90,6 +90,7 @@ jobs:
           grep -qx CONFIG_XNU_SOURCE_MOCKFS=y configs/cepheus_defconfig
           sed -i '' 's/CONFIG_XNU_SOURCE_MOCKFS=y/CONFIG_XNU_SOURCE_MOCKFS=n/' configs/cepheus_defconfig
           cp patches/cepheus-exec-status.patch UniXNU/patches/xnu/zzzzz-cepheus-exec-status.patch
+          git -C UniXNU apply "$GITHUB_WORKSPACE/patches/cepheus-large-w0.patch"
       - name: Select defconfig
         run: |
           cd UniXNU

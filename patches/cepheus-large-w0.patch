@@ -1,0 +1,37 @@
+--- a/scripts/build-xnu-4k-baseline.sh
++++ b/scripts/build-xnu-4k-baseline.sh
+@@ -428,8 +428,28 @@
+   *g_uart = (unsigned int)(unsigned char)c;
+ }
++/* Reserve the console area after the PID 1 breakpoint. UART stays live. */
++static unsigned int show_w0;
++static void display_w0(unsigned int value)
++{
++  __atomic_store_n(&show_w0, 1, __ATOMIC_RELAXED);
++  fill(0, 0, g_w, 1540, 0xFF000000);
++  for (unsigned int i = 0; i < 8; ++i) {
++    unsigned int digit = (value >> (28 - 4 * i)) & 15;
++    const unsigned char *glyph = g_ascii7["0123456789ABCDEF"[digit] - 32];
++    for (unsigned int x = 0; x < 5; ++x) {
++      for (unsigned int y = 0; y < 7; ++y) {
++        if (glyph[x] & (1u << y)) {
++          fill(55 + 260 * (i % 4) + 38 * x, 280 + 540 * (i / 4) + 55 * y,
++               38, 55, 0xFFFFFFFF);
++        }
++      }
++    }
++  }
++}
+ void nabu_mark_putc(char c)
+ {
+   unsigned int scale = 3, cw = 6 * 3, ch = 8 * 3;
+   nabu_uart_putc(c);
++  if (__atomic_load_n(&show_w0, __ATOMIC_RELAXED)) { return; }
+   if (g_fb == NULL) { return; }
+   if (!g_tx_init) { g_tx = 16; g_ty = 16; g_tx_init = 1; }
+@@ -466,4 +486,5 @@
+   int i = 0, j;
+   unsigned long t = v;
++  if (y == 1650 && g_fb && __builtin_strcmp(label, "USR W0=") == 0) { display_w0((unsigned int)v); }
+   if (g_fb == NULL) { return; }
+   while (label[i] != 0 && i < 24) { buf[i] = label[i]; i++; }
