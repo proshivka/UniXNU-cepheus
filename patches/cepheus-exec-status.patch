@@ -45,7 +45,7 @@
 +		extern void nabu_mark_num(const char *, unsigned long, unsigned int);
 +		if (proc_selfpid() == 1) {
 +			nabu_mark_num("USR ESR=", esr, 1560);
-+			nabu_mark_num("USR EC=", ESR_EC(esr), 1650);
++			nabu_mark_num("USR W0=", (unsigned int)get_saved_state_reg(state, 0), 1650);
 +			nabu_mark_num("USR PC=", (unsigned long)get_saved_state_pc(state), 1740);
 +			nabu_mark_num("USR LR=", (unsigned long)get_saved_state_lr(state), 1820);
 +		}
