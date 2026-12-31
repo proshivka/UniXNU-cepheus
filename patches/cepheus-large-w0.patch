@@ -32,6 +32,6 @@
 @@ -466,4 +486,5 @@
    int i = 0, j;
    unsigned long t = v;
-+  if (y == 1650 && g_fb && __builtin_strcmp(label, "USR W0=") == 0) { display_w0((unsigned int)v); }
++  if (y == 2280 && g_fb && __builtin_strcmp(label, "MIG RX=") == 0) { display_w0((unsigned int)v); }
    if (g_fb == NULL) { return; }
    while (label[i] != 0 && i < 24) { buf[i] = label[i]; i++; }

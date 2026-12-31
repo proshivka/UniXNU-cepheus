@@ -35,7 +35,7 @@
  
 --- a/osfmk/arm64/sleh.c
 +++ b/osfmk/arm64/sleh.c
-@@ -1230,6 +1230,17 @@
+@@ -1230,6 +1230,19 @@
  	mach_exception_data_type_t codes[2]  = {EXC_ARM_BREAKPOINT};
  	mach_msg_type_number_t     numcodes  = 2;
  
@@ -44,8 +44,10 @@
 +		extern int proc_selfpid(void);
 +		extern void nabu_mark_num(const char *, unsigned long, unsigned int);
 +		if (proc_selfpid() == 1) {
++			extern unsigned int cepheus_mig_snapshot(void);
 +			nabu_mark_num("USR ESR=", esr, 1560);
 +			nabu_mark_num("USR W0=", (unsigned int)get_saved_state_reg(state, 0), 1650);
++			nabu_mark_num("MIG RX=", cepheus_mig_snapshot(), 2280);
 +			nabu_mark_num("USR PC=", (unsigned long)get_saved_state_pc(state), 1740);
 +			nabu_mark_num("USR LR=", (unsigned long)get_saved_state_lr(state), 1820);
 +		}
@@ -53,3 +55,65 @@
  	boot_progress_user_breakpoint(state, esr);
  #if __has_feature(ptrauth_calls)
  	if (ESR_EC(esr) == ESR_EC_BRK_AARCH64 &&
+--- a/osfmk/ipc/ipc_kmsg.c
++++ b/osfmk/ipc/ipc_kmsg.c
+@@ -4787,2 +4787,29 @@
+-
++
++/* PID 1 host_info reply, packed as flags / size / count / return code.
++ * Flags: 80 seen, 40 complex, 20 remote, 10 local missing,
++ * 08 readback failed, 04 mismatch, 02 short, 01 field overflow.
++ * Only record metadata, never port names or the reply payload. */
++static unsigned int cepheus_mig_status;
++unsigned int cepheus_mig_snapshot(void);
++unsigned int
++cepheus_mig_snapshot(void)
++{
++	return __atomic_load_n(&cepheus_mig_status, __ATOMIC_RELAXED);
++}
++
++static unsigned int
++cepheus_mig_pack(const unsigned int *words, unsigned int bytes, unsigned int flags)
++{
++	unsigned int size = words[1];
++	unsigned int count = bytes >= 40 ? words[9] : 0;
++	unsigned int rc = bytes >= 36 ? words[8] : 0;
++	flags |= 0x80;
++	if (words[0] & 0x80000000u) { flags |= 0x40; }
++	if (words[2]) { flags |= 0x20; }
++	if (!words[3]) { flags |= 0x10; }
++	if (bytes < 40) { flags |= 2; }
++	if ((size | count | rc) > 255) { flags |= 1; }
++	return (flags << 24) | ((size & 255) << 16) | ((count & 255) << 8) | (rc & 255);
++}
++
+ /*
+@@ -4930,4 +4957,27 @@
+ 	}
+-
++
++	if (dctx.dctx_uhdr_size >= 24) {
++		unsigned int words[10] = { 0 };
++		extern int proc_selfpid(void);
++		memcpy(words, dctx.dctx_uhdr, 24);
++		if (words[5] == 300 && proc_selfpid() == 1) {
++			unsigned int user_words[10] = { 0 };
++			unsigned int n = MIN(msgr->msgr_msg_size, 40u);
++			unsigned int first = MIN(n, dctx.dctx_uhdr_size);
++			unsigned int flags = 0;
++			memcpy(words, dctx.dctx_uhdr, first);
++			if (n > first && dctx.dctx_udata) {
++				memcpy((char *)words + first, dctx.dctx_udata, n - first);
++			}
++			if (mach_copyin(msg_rcv_addr, (char *)user_words, n)) {
++				flags |= 8;
++			} else if (memcmp(words, user_words, n) != 0) {
++				flags |= 4;
++			}
++			__atomic_store_n(&cepheus_mig_status,
++			    cepheus_mig_pack(words, n, flags), __ATOMIC_RELAXED);
++		}
++	}
++
+ 	if (dctx.dctx_aux_size &&
+ 	    copyoutmsg(dctx.dctx_aux_hdr, aux_rcv_addr, dctx.dctx_aux_size)) {

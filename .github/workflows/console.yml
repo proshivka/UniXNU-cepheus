@@ -235,7 +235,7 @@ jobs:
             grep -aFq 'PID1 %.16s main=%d' console/kernel.macho
             grep -aFq 'signal=%d exit=%d' console/kernel.macho
             grep -aFq 'code=0x%llx' console/kernel.macho
-            for marker in 'USR ESR=' 'USR W0=' 'USR PC=' 'USR LR='; do
+            for marker in 'USR ESR=' 'USR W0=' 'MIG RX=' 'USR PC=' 'USR LR='; do
               grep -aFq "$marker" console/kernel.macho
             done
           fi
