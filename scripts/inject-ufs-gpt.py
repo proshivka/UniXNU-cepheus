@@ -48,15 +48,15 @@ if '--block' in sys.argv:
     start = source.index('    // Terminal single-CPU')
     source = source[:start] + '''    ioGate = IOLockAlloc();
     if (!ioGate) finish("NO IO LOCK");
-    dma->retain(); // Boot lifetime, including outstanding DMA on error.
+    // The raw allocation and its mapping stay live for the boot session.
     nabu_mark_text("CEPHEUS UFS RO V1", 190);
 ''' + source[source.index('    putReg(0x24', start):]
     edit('finish("GPT OK BOTH CRC PASS");', '''if (!checkImage(layout.userdataFirst, layout.userdataLast))
         finish("FAT OR NXSB FAILED");
     nabu_mark_text("UFS FAT NXSB OK", 1450);
     cepheus_publish(diskRead);''')
-    edit('  cepheusReadGpt(hc, cap, status, enable);', '''  hcMap->retain();
-  cepheusReadGpt(hc, cap, status, enable);
+    edit('OSSharedPtr<IOMemoryMap> gccMap, hcMap;', 'OSSharedPtr<IOMemoryMap> gccMap;')
+    edit('  cepheusReadGpt(hc, cap, status, enable);', '''  cepheusReadGpt(hc, cap, status, enable);
   return true;''')
     edit('LUN0 LBA 1 AND 2 ONLY', 'LUN0 FAT APFS READ ONLY')
     source = source.replace('cepheus-ufs-gpt', 'cepheus-ufs-ro')

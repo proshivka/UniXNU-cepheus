@@ -211,6 +211,7 @@ jobs:
           # compile records and one kernel. Running the archive list here would recurse -- the
           # archives are what need the candidate this pass is creating.
           ./unixnu defconfig cepheus_bootstrap_defconfig -D "$GITHUB_WORKSPACE"
+          trap 'grep -hE "error:|undefined symbol|Undefined symbols|fatal error|ValueError|ld: " out/cepheus/logs/*.log | tail -40 || true' ERR
           ./unixnu build kernel -D "$GITHUB_WORKSPACE"
           if [ -f out/cepheus/kernel/kernel.macho ]; then
             mkdir -p out/cepheus/tree/build/native-prelink
@@ -245,6 +246,7 @@ jobs:
           # Re-running `unixnu tree` here applied the patches a second time, failed on
           # the ones that are not idempotent, and the `|| true` hid it -- leaving make to
           # build a half-patched tree. Build the tree that was actually assembled.
+          trap 'grep -hE "error:|undefined symbol|Undefined symbols|fatal error|ValueError|ld: " out/cepheus/logs/*.log | tail -40 || true' ERR
           ./unixnu build kernel
           ls -lh out/cepheus/kernel/ || true
         timeout-minutes: 180
