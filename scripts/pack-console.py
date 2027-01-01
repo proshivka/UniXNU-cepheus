@@ -9,6 +9,7 @@ import re
 import runpy
 import uuid
 import zlib
+import zipfile
 from pathlib import Path
 import struct
 import subprocess
@@ -98,13 +99,42 @@ def pack(fat: bytes) -> bytes:
     return bytes(result) + bytes(-len(result) % 512)
 
 
+def system_cache(ipsw: Path) -> bytes:
+    # Only unchanged 21H461 modules, in OS, SystemOS and AppOS order.
+    modules = []
+    with zipfile.ZipFile(ipsw) as archive:
+        for member, digest in (
+            ("76040", "da88460e6e513438d5307e5c526f76497a74754476a24da29f239f0c90120fc2"),
+            ("76034", "d121ba89167e03aafd00fa687c30cd8ebc4ccafd10c1408adb2ba3de12403651"),
+            ("75188", "9b38e7599a211cf892573e5157969e07b0830c629f8db2ca75102c421e5c6a29"),
+        ):
+            module = archive.read(f"Firmware/044-{member}-038.dmg.trustcache")[23:]
+            if hashlib.sha256(module).hexdigest() != digest:
+                raise ValueError(f"Unexpected original trust module {member}")
+            modules.append(module)
+    return struct.pack("<4I", 3, 16, 16+len(modules[0]), 16+len(modules[0])+len(modules[1])) + b"".join(modules)
+
+
 def payload(work: Path, kernel: Path, adt: Path, *, gpt: bool = False, ufs_ro: bool = False,
-            trust_cache: Path | None = None) -> bytes:
+            trust_cache: Path | None = None, system: Path | None = None,
+            data_disk: Path | None = None) -> bytes:
     folder = work / "EFI/UniXNU/Payloads"
     folder.mkdir(parents=True)
     image = kernel.read_bytes()
     config = CONFIG
-    if ufs_ro:
+    if system is not None:
+        if gpt or ufs_ro or trust_cache or not data_disk or any(m not in image for m in (
+                b"CEPHEUS UFS RO V4", b"SYSTEM LAUNCHD EXEC", b"RAM DATA RW OK",
+                b"cepheus-ufs-ro", b"LAUNCHD MAIN CONFIRMED")):
+            raise ValueError("Expected V4 system kernel and RAM Data")
+        disk = data_disk.read_bytes()
+        if len(disk) != 128*MIB or disk[32:48] != struct.pack("<4sIQ", b"NXSB",4096,32768):
+            raise ValueError("Expected 128 MiB APFS Data")
+        (folder / "ramdisk.img").write_bytes(disk)
+        (folder / "kernel.macho.trustcache").write_bytes(system_cache(system))
+        config = config.replace("XNU RAM console", "Mi 9 System RO V4").replace(
+            " rd=md0", " rd=md0 cepheus-ufs-ro=1")
+    elif ufs_ro:
         if gpt or any(marker not in image for marker in
                       (b"cepheus-ufs-ro", b"CEPHEUS UFS RO V3", b"UFS APFS RO ROOT OK",
                        b"UFS RO PID1 EXEC", b"LAUNCHD MAIN CONFIRMED")):
@@ -131,9 +161,10 @@ def payload(work: Path, kernel: Path, adt: Path, *, gpt: bool = False, ufs_ro: b
     fixed.write_bytes(original.replace(b"rd=ufsroot0\0", b"rd=md0".ljust(12, b"\0")))
     subprocess.run([sys.executable, str(Path(__file__).with_name("adt-add-ramdisk.py")),
                     str(fixed), str(folder / "kernel.macho.adt"),
-                    *(["--trust-cache"] if ufs_ro else [])], check=True)
+                    *(["--trust-cache"] if ufs_ro or system else [])], check=True)
     fat = work / "fat.img"
-    for target, size in ((fat, 96), (folder / "ramdisk.img", 4)):
+    formats = [(fat, 224)] if system else [(fat, 96), (folder / "ramdisk.img", 4)]
+    for target, size in formats:
         subprocess.run(["mformat", "-i", str(target), "-C", "-T", str(size*2048),
                         "-v", "CONSOLE", "::"], check=True)
     subprocess.run(["mcopy", "-i", str(fat), "-s", str(work / "EFI"), "::/"], check=True)
@@ -151,16 +182,20 @@ def main() -> None:
         parser.add_argument(name, type=Path)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--ufs-ro", action="store_true", help="Mount the UFS APFS window read-only")
+    mode.add_argument("--system", type=Path, help="Local 21H461 IPSW for V4")
+    parser.add_argument("--data-disk", type=Path, help="Disposable 128 MiB APFS Data seed")
     mode.add_argument("--gpt", action="store_true", help="Enable the RAM-only GPT reader")
     parser.add_argument("--trust-cache", type=Path, help="Local 21H461 Update RestoreTrustCache.im4p")
     args = parser.parse_args()
+    if bool(args.system) != bool(args.data_disk):
+        parser.error("--system and --data-disk must be supplied together")
     if args.ufs_ro != (args.trust_cache is not None):
         parser.error("--ufs-ro and --trust-cache must be supplied together")
     firmware = args.firmware.read_bytes()
     verify_firmware(firmware)
     with tempfile.TemporaryDirectory() as tmp:
         data = payload(Path(tmp), args.kernel, args.adt, gpt=args.gpt, ufs_ro=args.ufs_ro,
-                       trust_cache=args.trust_cache)
+                       trust_cache=args.trust_cache, system=args.system, data_disk=args.data_disk)
         image = repack(firmware, data)
         with args.output.open("xb") as out:
             out.write(image)
