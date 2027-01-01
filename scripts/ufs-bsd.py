@@ -58,6 +58,14 @@ insert('\t(void)vnode_ref(init_rootvnode);', '''
             cepheus_stop("ROOT DEVICE MISMATCH");
         if (strcmp(vfs_statfs(cm)->f_fstypename, "apfs")) cepheus_stop("ROOT NOT APFS");
         if (!(vfs_flags(cm) & MNT_RDONLY)) cepheus_stop("ROOT NOT READ ONLY");
-        cepheus_stop("UFS APFS RO ROOT OK");
+        nabu_mark_text("UFS APFS RO ROOT OK", 1850);
+    }''')
+insert('\tload_init_program(p);', '''
+    if (cepheus_root != NODEV) {
+        mount_t cm = rootvnode ? vnode_mount(rootvnode) : NULL;
+        if (!cm || !cm->mnt_devvp || vnode_specrdev(cm->mnt_devvp) != cepheus_root ||
+            strcmp(vfs_statfs(cm)->f_fstypename, "apfs") || !(vfs_flags(cm) & MNT_RDONLY))
+            cepheus_stop("UFS ROOT CHANGED");
+        nabu_mark_text("UFS RO PID1 EXEC", 1920);
     }''')
 init.write_text(s)

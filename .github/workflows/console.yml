@@ -15,7 +15,7 @@ on:
         default: false
         type: boolean
       ufs_ro:
-        description: Mount the checked cepheus APFS window read-only and halt
+        description: Mount the checked cepheus APFS window read-only and start PID 1
         type: boolean
         default: false
       runner:
@@ -279,8 +279,9 @@ jobs:
           fi
           cd console
           if [ "${{ inputs.ufs_ro }}" = true ]; then
+            grep -aFq 'UFS RO PID1 EXEC' kernel.macho
             grep -aFq 'UFS APFS RO ROOT OK' kernel.macho
-            grep -aFq 'CEPHEUS UFS RO V2' kernel.macho
+            grep -aFq 'CEPHEUS UFS RO V3' kernel.macho
           fi
           shasum -a 256 kernel.* > SHA256SUMS
       - uses: actions/upload-artifact@v4

@@ -60,7 +60,7 @@ if '--block' in sys.argv:
     source = source[:start] + '''    ioGate = IOLockAlloc();
     if (!ioGate) finish("NO IO LOCK");
     // The raw allocation and its mapping stay live for the boot session.
-    nabu_mark_text("CEPHEUS UFS RO V2", 190);
+    nabu_mark_text("CEPHEUS UFS RO V3", 190);
 ''' + source[source.index('    putReg(0x24', start):]
     edit('finish("GPT OK BOTH CRC PASS");', '''if (!checkImage(layout.userdataFirst, layout.userdataLast))
         finish("FAT OR NXSB FAILED");
