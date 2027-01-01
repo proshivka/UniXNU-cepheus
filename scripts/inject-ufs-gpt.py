@@ -35,6 +35,17 @@ if '--block' in sys.argv:
             raise ValueError(a)
         source = source.replace(a, b)
 
+    # Protect one doorbell transaction only. Never hold the mask over IOKit,
+    # framebuffer rendering, timeout handling, or a multi-block request.
+    edit('    putReg(0x58, 1);', r'''    uint64_t savedDaif;
+    __asm__ volatile("mrs %0, daif\n\tmsr daifset, #3\n\tisb"
+                     : "=r"(savedDaif) :: "memory");
+    putReg(0x58, 1);''')
+    edit('    if (readRegister(host, 0x58)) {', r'''    const uint32_t pending = readRegister(host, 0x58);
+    __asm__ volatile("dsb sy\n\tmsr daif, %0\n\tisb"
+                     :: "r"(savedDaif) : "memory");
+    if (pending) {''')
+    edit('showHex("DOORBELL", readRegister(host, 0x58)', 'showHex("DOORBELL", pending')
     edit('block > 2 ||', 'block > gLastBlock ||')
     edit('cmd[21] =', '''cmd[18] = uint8_t(block >> 24);
     cmd[19] = uint8_t(block >> 16);
@@ -49,7 +60,7 @@ if '--block' in sys.argv:
     source = source[:start] + '''    ioGate = IOLockAlloc();
     if (!ioGate) finish("NO IO LOCK");
     // The raw allocation and its mapping stay live for the boot session.
-    nabu_mark_text("CEPHEUS UFS RO V1", 190);
+    nabu_mark_text("CEPHEUS UFS RO V2", 190);
 ''' + source[source.index('    putReg(0x24', start):]
     edit('finish("GPT OK BOTH CRC PASS");', '''if (!checkImage(layout.userdataFirst, layout.userdataLast))
         finish("FAT OR NXSB FAILED");

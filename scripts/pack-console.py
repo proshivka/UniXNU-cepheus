@@ -104,7 +104,7 @@ def payload(work: Path, kernel: Path, adt: Path, *, gpt: bool = False, ufs_ro: b
     config = CONFIG
     if ufs_ro:
         if gpt or any(marker not in image for marker in
-                      (b"cepheus-ufs-ro", b"CEPHEUS UFS RO V1", b"UFS APFS RO ROOT OK")):
+                      (b"cepheus-ufs-ro", b"CEPHEUS UFS RO V2", b"UFS APFS RO ROOT OK")):
             raise ValueError("Expected the read-only cepheus UFS mount kernel")
         config = config.replace("XNU RAM console", "Mi 9 UFS APFS read only").replace(
             " rd=md0", " rd=md0 cepheus-ufs-ro=1")

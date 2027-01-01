@@ -280,7 +280,7 @@ jobs:
           cd console
           if [ "${{ inputs.ufs_ro }}" = true ]; then
             grep -aFq 'UFS APFS RO ROOT OK' kernel.macho
-            grep -aFq 'CEPHEUS UFS RO V1' kernel.macho
+            grep -aFq 'CEPHEUS UFS RO V2' kernel.macho
           fi
           shasum -a 256 kernel.* > SHA256SUMS
       - uses: actions/upload-artifact@v4
