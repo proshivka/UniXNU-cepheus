@@ -10,6 +10,10 @@ on:
         description: Run the early 30-second ST FTS coordinate test on cepheus
         type: boolean
         default: false
+      gpt:
+        description: Build RAM-only NativeUfs GPT reader for SM8150
+        default: false
+        type: boolean
       runner:
         type: choice
         default: macos-26
@@ -84,6 +88,12 @@ jobs:
           git -C UniXNU submodule update --init --recursive --depth 1
           sed -i '' 's/"OS", "Cryptex1,SystemOS"//' board.toml
           git -C UniXNU apply "$GITHUB_WORKSPACE/patches/cepheus-mig-abi.patch"
+      - name: Prepare read-only NativeUfs GPT test
+        if: inputs.gpt
+        run: |
+          test "${{ inputs.touch }}" = false
+          test "${{ inputs.apfs }}" = false
+          python3 scripts/inject-ufs-gpt.py UniXNU
       - name: Select APFS root and PID 1 diagnostics
         if: inputs.apfs
         run: |
@@ -249,6 +259,10 @@ jobs:
             grep -F 'cepheus_fts_test();' UniXNU/out/cepheus/tree/.cache/xnu-work/osfmk/arm/nabu_early_mark.c
             grep -aFq 'CEPHEUS FTS SE17' console/kernel.macho
             grep -aFq 'CEPHEUS FTS SE17 GCC V2' console/kernel.macho
+          fi
+          if [ "${{ inputs.gpt }}" = true ]; then
+            grep -aFq 'GPT OK BOTH CRC PASS' console/kernel.macho
+            grep -aFq 'cepheus-ufs-gpt' console/kernel.macho
           fi
           cd console
           shasum -a 256 kernel.* > SHA256SUMS
