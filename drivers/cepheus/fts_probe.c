@@ -118,6 +118,16 @@ static unsigned fts_poll(vm_offset_t se)
     return frames ? 0 : 14;
 }
 
+/* GCC SM8150 CBCR bit 31 reports CLK_OFF. S_AHB also has a
+ * hardware gating bit, so retain the raw registers for diagnosis. */
+static unsigned fts_clock_sample(vm_offset_t gcc, unsigned raw[3])
+{
+    raw[0] = fts_rd(gcc, 0x1e004);
+    raw[1] = fts_rd(gcc, 0x1e008);
+    raw[2] = fts_rd(gcc, 0x1e274);
+    return (raw[0] >> 31) | ((raw[1] >> 31) << 1) | ((raw[2] >> 31) << 2);
+}
+
 static void cepheus_fts_test(void)
 {
     if (g_w != 1080 || g_h != 2340) { return; }
@@ -132,11 +142,28 @@ static void cepheus_fts_test(void)
     unsigned vote = fts_rd(gcc, 0x52014);
     unsigned code = 15;
     if (((a | b) & 0x238) == 0) {
+        unsigned raw[3];
+        unsigned before = fts_clock_sample(gcc, raw);
         fts_wr(gcc, 0x52014, vote | 0x26);
         fts_pause(1);
+        unsigned early = fts_clock_sample(gcc, raw);
+        unsigned off = early;
+        for (unsigned ms = 1; off && ms < 50; ++ms) {
+            fts_pause(1);
+            off = fts_clock_sample(gcc, raw);
+        }
+        unsigned readback = fts_rd(gcc, 0x52014);
+        nabu_mark_num("GCC BEFORE ", vote, 340);
+        nabu_mark_num("GCC VOTE ", readback, 1180);
+        nabu_mark_num("OFF BEFORE ", before, 1360);
+        nabu_mark_num("OFF 1MS ", early, 1440);
+        nabu_mark_num("M AHB ", raw[0], 1910);
+        nabu_mark_num("S AHB ", raw[1], 1990);
+        nabu_mark_num("SE17 ", raw[2], 2070);
+        nabu_mark_num("OFF MASK ", off, 2150);
+        nabu_mark_num("GCC MISSING ", 0x26u & ~readback, 2230);
         code = 16;
-        if (!((fts_rd(gcc, 0x1e004) | fts_rd(gcc, 0x1e008) |
-               fts_rd(gcc, 0x1e274)) & 0x80000000u)) {
+        if (!off) {
             fts_wr(pins, 0, (a & ~0x1ffu) | 4);
             fts_wr(pins, 0x1000, (b & ~0x1ffu) | 4);
             code = fts_poll(se);
@@ -146,5 +173,5 @@ static void cepheus_fts_test(void)
         fts_wr(gcc, 0x52014, vote);
     }
     nabu_mark_num("FTS RESULT ", code, 1280);
-    fts_pause(8000);
+    fts_pause(30000);
 }
