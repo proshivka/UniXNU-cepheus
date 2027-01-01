@@ -1,0 +1,31 @@
+--- a/scripts/build-xnu-4k-baseline.sh
++++ b/scripts/build-xnu-4k-baseline.sh
+@@ -55,21 +55,10 @@
+ fi
+-
++
+-# Xcode 16's mig rejects -mach_msg2; newer Xcode and the Linux mig accept it. The Linux toolchain
+-# builds mig from bootstrap_cmds' cross_platform branch, which handles the flag, so this step only
+-# matters on Darwin. Upstream UniXNU and Allenwdk/UniXNU carry no such block at all.
+-if [ "$(uname -s)" = Darwin ]; then
+-grep -rl -- '-mach_msg2' .cache/xnu-work --include='*.mk' --include='Makefile*' --include='*.template' --include='*.xcconfig' 2>/dev/null | while read -r f; do
+-  # BSD sed takes -i '' for "no backup"; GNU sed wants the expression directly after -i, so the
+-  # same line fails silently there: sed reads s/-mach_msg2//g as a filename, leaves the flag in
+-  # place, and the tree later fails in init_sysent.c with a run of "expected expression".
+-  # -i.bak works on both, and the backup is removed afterwards.
+-  if sed --version 2>/dev/null | grep -q GNU; then
+-    sed -i 's/-mach_msg2//g' "$f"
+-  else
+-    sed -i '' 's/-mach_msg2//g' "$f"
+-  fi
+-  echo "patched: $f"
+-done || true
+-fi
++# XNU 10063 calls kernel MIG handlers with five arguments.
++# Keep the server flags intact for both bootstrap and final builds.
++grep -q -- '-mach_msg2' .cache/xnu-work/makedefs/MakeInc.def || {
++  echo "Missing XNU MIG server ABI flag" >&2
++  exit 1
++}
+ if [ ! -x .cache/fakeroot/usr/local/libexec/availability.pl ]; then
+   if [ ! -d refer/AvailabilityVersions/.git ]; then
