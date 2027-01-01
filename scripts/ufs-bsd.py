@@ -1,0 +1,63 @@
+"""Install the read-only block major in the patched XNU tree."""
+from pathlib import Path
+import sys
+
+bsd = Path(sys.argv[1]) / 'bsd'
+mem = bsd / 'dev/memdev.c'
+init = bsd / 'kern/bsd_init.c'
+if 'cepheus_publish(' not in mem.read_text():
+    with mem.open('a') as f:
+        f.write('\n' + Path(__file__).with_name('ufs_bsd.inc').read_text())
+s = init.read_text()
+if 'cepheus_disk(' in s:
+    sys.exit(0)
+
+def insert(anchor, text):
+    global s
+    if s.count(anchor) != 1:
+        raise ValueError(anchor)
+    s = s.replace(anchor, text + '\n' + anchor)
+
+insert('dev_t   rootdev;', '''
+extern dev_t cepheus_disk(void);
+extern void nabu_mark_text(const char *, unsigned int);
+extern void nabu_mark_num(const char *, unsigned long, unsigned int);
+static dev_t cepheus_root = NODEV;
+static __attribute__((noreturn)) void
+cepheus_stop(const char *msg)
+{
+    nabu_mark_text(msg, 2000);
+    __asm__ volatile("msr daifset, #0xf" ::: "memory");
+    for (;;) __asm__ volatile("wfe");
+}
+''')
+insert('\t\tsetconf();', '''
+        if (cepheus_root != NODEV) cepheus_stop("ROOT RETRY STOP");''')
+insert('\t\tbsd_init_kprintf("vfs_mountroot\\n");', '''
+        int ufs_test = 0;
+        if (PE_parse_boot_argn("cepheus-ufs-ro", &ufs_test, sizeof(ufs_test)) && ufs_test == 1) {
+            for (int i = 0; i < 500 && cepheus_root == NODEV; ++i) {
+                cepheus_root = cepheus_disk();
+                if (cepheus_root == NODEV) IOSleep(10);
+            }
+            if (cepheus_root == NODEV) cepheus_stop("UFS DISK NOT READY");
+            rootdev = cepheus_root;
+            strlcpy(rootdevice, "ufsro0", sizeof(rootdevice));
+            nabu_mark_text("UFSRO0 MOUNT BEGIN", 1680);
+        }''')
+insert("\t\trootdevice[0] = '\\0';", '''
+        if (cepheus_root != NODEV) {
+            nabu_mark_num("MOUNT ERR ", (unsigned long)err, 1840);
+            cepheus_stop("UFS MOUNT FAILED");
+        }''')
+insert('\t(void)vnode_ref(init_rootvnode);', '''
+    if (cepheus_root != NODEV) {
+        mount_t cm = mountlist.tqh_first;
+        if (rootdev != cepheus_root || !cm->mnt_devvp ||
+            vnode_specrdev(cm->mnt_devvp) != cepheus_root)
+            cepheus_stop("ROOT DEVICE MISMATCH");
+        if (strcmp(vfs_statfs(cm)->f_fstypename, "apfs")) cepheus_stop("ROOT NOT APFS");
+        if (!(vfs_flags(cm) & MNT_RDONLY)) cepheus_stop("ROOT NOT READ ONLY");
+        cepheus_stop("UFS APFS RO ROOT OK");
+    }''')
+init.write_text(s)
