@@ -41,3 +41,12 @@ class ConsoleImageTests(unittest.TestCase):
     def test_oversize(self) -> None:
         with self.assertRaises(ValueError):
             api["repack"](self.template, bytes(25 << 20))
+
+    def test_gpt_rejects_regular_kernel(self) -> None:
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            kernel = root / "mach"
+            kernel.write_bytes(b"nabu-ufs-register-probe")
+            with self.assertRaisesRegex(ValueError, "GPT kernel"):
+                api["payload"](root, kernel, root / "unused.adt", gpt=True)

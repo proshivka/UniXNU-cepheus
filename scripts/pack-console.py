@@ -97,11 +97,18 @@ def pack(fat: bytes) -> bytes:
     return bytes(result) + bytes(-len(result) % 512)
 
 
-def payload(work: Path, kernel: Path, adt: Path) -> bytes:
+def payload(work: Path, kernel: Path, adt: Path, *, gpt: bool = False) -> bytes:
     folder = work / "EFI/UniXNU/Payloads"
     folder.mkdir(parents=True)
-    (folder.parent / "unixnu.toml").write_text(CONFIG)
-    (folder / "kernel.macho").write_bytes(kernel.read_bytes())
+    image = kernel.read_bytes()
+    config = CONFIG
+    if gpt:
+        if b"GPT OK BOTH CRC PASS" not in image or b"cepheus-ufs-gpt" not in image:
+            raise ValueError("Expected the read-only cepheus GPT kernel")
+        config = config.replace("XNU RAM console", "Mi 9 GPT read only").replace(
+            " rd=md0", " rd=md0 cepheus-ufs-gpt=1")
+    (folder.parent / "unixnu.toml").write_text(config)
+    (folder / "kernel.macho").write_bytes(image)
     original = adt.read_bytes()
     if original.count(b"rd=ufsroot0\0") != 1:
         raise ValueError("Expected stock cepheus ADT boot arguments")
@@ -127,11 +134,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("firmware", "kernel", "adt", "output"):
         parser.add_argument(name, type=Path)
+    parser.add_argument("--gpt", action="store_true", help="Enable the RAM-only GPT reader")
     args = parser.parse_args()
     firmware = args.firmware.read_bytes()
     verify_firmware(firmware)
     with tempfile.TemporaryDirectory() as tmp:
-        data = payload(Path(tmp), args.kernel, args.adt)
+        data = payload(Path(tmp), args.kernel, args.adt, gpt=args.gpt)
         image = repack(firmware, data)
         with args.output.open("xb") as out:
             out.write(image)
