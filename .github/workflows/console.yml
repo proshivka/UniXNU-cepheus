@@ -246,7 +246,7 @@ jobs:
           if [ "${{ inputs.touch }}" = true ]; then
             grep -F 'cepheus_fts_test();' UniXNU/out/cepheus/tree/.cache/xnu-work/osfmk/arm/nabu_early_mark.c
             grep -aFq 'CEPHEUS FTS SE17' console/kernel.macho
-            grep -aFq 'OFF MASK ' console/kernel.macho
+            grep -aFq 'CEPHEUS FTS SE17 GCC V2' console/kernel.macho
           fi
           cd console
           shasum -a 256 kernel.* > SHA256SUMS

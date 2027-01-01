@@ -133,7 +133,7 @@ static void cepheus_fts_test(void)
     if (g_w != 1080 || g_h != 2340) { return; }
     __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(fts_hz));
     if (fts_hz < 1000 || fts_hz > 1000000000) { return; }
-    nabu_mark_text("CEPHEUS FTS SE17", 260);
+    nabu_mark_text("CEPHEUS FTS SE17 GCC V2", 260);
     vm_offset_t gcc = ml_io_map_unmappable(0x100000, 0x54000, VM_WIMG_IO);
     vm_offset_t pins = ml_io_map_unmappable(0x3d37000, 0x2000, VM_WIMG_IO);
     vm_offset_t se = ml_io_map_unmappable(0xc80000, 0x4000, VM_WIMG_IO);
