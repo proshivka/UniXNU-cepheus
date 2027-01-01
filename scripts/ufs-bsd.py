@@ -5,8 +5,12 @@ import sys
 bsd = Path(sys.argv[1]) / 'bsd'
 mem = bsd / 'dev/memdev.c'
 init = bsd / 'kern/bsd_init.c'
+parts = Path(__file__).parent
+system = (parts/'ufs_init.inc').exists()
 if 'cepheus_publish(' not in mem.read_text():
     with mem.open('a') as f:
+        if system:
+            f.write('\n#define CEPHEUS_SYSTEM 1\n')
         f.write('\n' + Path(__file__).with_name('ufs_bsd.inc').read_text())
 s = init.read_text()
 if 'cepheus_disk(' in s:
@@ -69,3 +73,16 @@ insert('\tload_init_program(p);', '''
         nabu_mark_text("UFS RO PID1 EXEC", 1920);
     }''')
 init.write_text(s)
+
+if system:
+    target = bsd / 'kern/kern_exec.c'
+    s = target.read_text()
+    if 'SYSTEM LAUNCHD EXEC' not in s:
+        anchor = '#if defined(XNU_OWNER_CACHE_MOUNT) && XNU_OWNER_CACHE_MOUNT'
+        if anchor not in s:
+            raise ValueError('Missing SystemOS patch')
+        s = s.replace(anchor, (parts/'ufs_mount.inc').read_text() + '\n' + anchor, 1)
+        marker = 'user_addr_t init_envp = USER_ADDR_NULL;'
+        if s.count(marker) != 1:
+            raise ValueError('Missing PID 1 environment')
+        target.write_text(s.replace(marker, marker+'\n'+(parts/'ufs_init.inc').read_text()))

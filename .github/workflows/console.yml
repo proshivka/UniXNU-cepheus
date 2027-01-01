@@ -18,6 +18,10 @@ on:
         description: Mount the checked cepheus APFS window read-only and start PID 1
         type: boolean
         default: false
+      system_ro:
+        description: Use three 21H461 system images and volatile APFS Data (requires ufs_ro)
+        type: boolean
+        default: false
       runner:
         type: choice
         default: macos-26
@@ -104,7 +108,11 @@ jobs:
           test "${{ inputs.apfs }}" = true
           test "${{ inputs.touch }}" = false
           test "${{ inputs.gpt }}" = false
-          python3 scripts/inject-ufs-gpt.py UniXNU --block
+          if [ "${{ inputs.system_ro }}" = true ]; then
+            python3 scripts/inject-ufs-gpt.py UniXNU --block --system
+          else
+            python3 scripts/inject-ufs-gpt.py UniXNU --block
+          fi
       - name: Select APFS root and PID 1 diagnostics
         if: inputs.apfs
         run: |
@@ -281,7 +289,12 @@ jobs:
           if [ "${{ inputs.ufs_ro }}" = true ]; then
             grep -aFq 'UFS RO PID1 EXEC' kernel.macho
             grep -aFq 'UFS APFS RO ROOT OK' kernel.macho
-            grep -aFq 'CEPHEUS UFS RO V3' kernel.macho
+            if [ "${{ inputs.system_ro }}" = true ]; then
+              grep -aFq 'CEPHEUS UFS RO V4' kernel.macho
+              grep -aFq 'SYSTEM LAUNCHD EXEC' kernel.macho
+            else
+              grep -aFq 'CEPHEUS UFS RO V3' kernel.macho
+            fi
           fi
           shasum -a 256 kernel.* > SHA256SUMS
       - uses: actions/upload-artifact@v4

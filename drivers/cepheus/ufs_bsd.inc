@@ -1,8 +1,21 @@
 // Dedicated read-only block major. The RAM device remains separate.
-typedef int (*cepheus_reader_t)(uint64_t, unsigned char *, unsigned);
+typedef int (*cepheus_reader_t)(unsigned, uint64_t, unsigned char *, unsigned);
 static cepheus_reader_t ufs_reader;
-static unsigned ufs_sector = 512;
-#define UFS_BYTES (45568ULL * 4096)
+#ifdef CEPHEUS_SYSTEM
+static const uint64_t ufs_bytes[] = {5796ULL << 20, 3150ULL << 20, 10ULL << 20};
+#else
+static const uint64_t ufs_bytes[] = {45568ULL * 4096};
+#endif
+#define CEPHEUS_UNITS (sizeof(ufs_bytes)/sizeof(ufs_bytes[0]))
+static unsigned ufs_sector[3] = {512, 512, 512};
+static int ufs_major = -1;
+dev_t cepheus_minor(unsigned);
+dev_t
+cepheus_minor(unsigned unit)
+{
+    if (ufs_major < 0 || unit >= CEPHEUS_UNITS) return NODEV;
+    return makedev(ufs_major, unit);
+}
 void cepheus_publish(cepheus_reader_t);
 dev_t cepheus_disk(void);
 
@@ -15,28 +28,30 @@ cepheus_publish(cepheus_reader_t reader)
 static int
 ufsro_open(dev_t d, int flags, __unused int type, __unused struct proc *p)
 {
-	if (minor(d)) return ENXIO;
+	if ((unsigned)minor(d) >= CEPHEUS_UNITS) return ENXIO;
 	return (flags & FWRITE) ? EROFS : 0;
 }
 
 static int
 ufsro_size(__unused dev_t d)
 {
-	return (int)__atomic_load_n(&ufs_sector, __ATOMIC_RELAXED);
+	if ((unsigned)minor(d) >= CEPHEUS_UNITS) return -1;
+	return (int)__atomic_load_n(&ufs_sector[minor(d)], __ATOMIC_RELAXED);
 }
 
 static int
 ufsro_ioctl(dev_t d, u_long cmd, caddr_t data, __unused int flag, __unused struct proc *p)
 {
 	uint32_t *v = (uint32_t *)data;
+	if ((unsigned)minor(d) >= CEPHEUS_UNITS) return ENXIO;
 	switch (cmd) {
 	case DKIOCGETBLOCKSIZE: *v = (unsigned)ufsro_size(d); break;
 	case DKIOCSETBLOCKSIZE:
 		if (*v < 512 || *v > 4096 || (*v & (*v - 1))) return EINVAL;
-		__atomic_store_n(&ufs_sector, *v, __ATOMIC_RELAXED);
+		__atomic_store_n(&ufs_sector[minor(d)], *v, __ATOMIC_RELAXED);
 		break;
 	case DKIOCISWRITABLE: *v = 0; break;
-	case DKIOCGETBLOCKCOUNT: *(uint64_t *)data = UFS_BYTES / (unsigned)ufsro_size(d); break;
+	case DKIOCGETBLOCKCOUNT: *(uint64_t *)data = ufs_bytes[minor(d)] / (unsigned)ufsro_size(d); break;
 	case DKIOCGETMAXBLOCKCOUNTREAD:
 	case DKIOCGETMAXSEGMENTCOUNTREAD: *(uint64_t *)data = 32; break;
 	default: return ENOTTY;
@@ -47,17 +62,19 @@ ufsro_ioctl(dev_t d, u_long cmd, caddr_t data, __unused int flag, __unused struc
 static void
 ufsro_strategy(struct buf *bp)
 {
-	unsigned sec = (unsigned)ufsro_size(buf_device(bp));
+	dev_t d = buf_device(bp);
+    unsigned sec = (unsigned)ufsro_size(d);
 	uint64_t block = (uint64_t)buf_blkno(bp);
 	unsigned count = (unsigned)buf_count(bp);
 	caddr_t ptr;
 	int error = 0;
 	buf_setresid(bp, buf_count(bp));
 	if (!(buf_flags(bp) & B_READ)) error = EROFS;
-	else if (block > UFS_BYTES / sec || count > UFS_BYTES - block * sec) error = EINVAL;
+	else if ((unsigned)minor(d) >= CEPHEUS_UNITS || !sec) error = ENXIO;
+	else if (block > ufs_bytes[minor(d)] / sec || count > ufs_bytes[minor(d)] - block * sec) error = EINVAL;
 	else if (buf_map(bp, &ptr)) error = EIO;
 	else {
-		if (!ufs_reader(block * sec, (unsigned char *)ptr, count)) error = EIO;
+		if (!ufs_reader((unsigned)minor(d), block * sec, (unsigned char *)ptr, count)) error = EIO;
 		buf_unmap(bp);
 		if (!error) buf_setresid(bp, 0);
 	}
@@ -76,10 +93,10 @@ cepheus_disk(void)
 	if (!__atomic_load_n(&ufs_reader, __ATOMIC_ACQUIRE)) return NODEV;
 	int maj = bdevsw_add(-1, &ufsro_switch);
 	if (maj < 0) return NODEV;
-	dev_t dev = makedev(maj, 0);
-	if (!devfs_make_node(dev, DEVFS_BLOCK, UID_ROOT, GID_OPERATOR, 0400, "ufsro0")) {
-		bdevsw_remove(maj, &ufsro_switch);
-		return NODEV;
-	}
-	return dev;
+    for (unsigned unit = 0; unit < CEPHEUS_UNITS; ++unit) {
+        if (!devfs_make_node(makedev(maj, unit), DEVFS_BLOCK, UID_ROOT, GID_OPERATOR,
+            0400, "ufsro%u", unit)) panic("ufsro node creation failed");
+    }
+    ufs_major = maj;
+    return cepheus_minor(0);
 }

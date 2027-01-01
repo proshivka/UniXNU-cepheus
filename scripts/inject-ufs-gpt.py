@@ -29,6 +29,7 @@ if '--block' in sys.argv:
     import shutil
     base = Path(__file__).resolve().parents[1]
     parts = base / 'drivers/cepheus'
+    system = '--system' in sys.argv
     def edit(a, b):
         global source
         if source.count(a) != 1:
@@ -54,7 +55,7 @@ if '--block' in sys.argv:
     for label in ('READ STEP', 'OCS', 'UPIU', 'SCSI'):
         edit(f'showHex("{label}"', f'if (block <= 2) showHex("{label}"')
     edit('[[noreturn]] static void cepheusReadGpt',
-         (parts/'ufs_window.inc').read_text() + (parts/'ufs_service.inc').read_text() +
+         (parts/('ufs_system.inc' if system else 'ufs_window.inc')).read_text() + (parts/'ufs_service.inc').read_text() +
          '\nstatic void cepheusReadGpt')
     start = source.index('    // Terminal single-CPU')
     source = source[:start] + '''    ioGate = IOLockAlloc();
@@ -72,6 +73,14 @@ if '--block' in sys.argv:
     edit('LUN0 LBA 1 AND 2 ONLY', 'LUN0 FAT APFS READ ONLY')
     source = source.replace('cepheus-ufs-gpt', 'cepheus-ufs-ro')
     probe.write_text(source)
+    if system:
+        source = '#define CEPHEUS_SYSTEM 1\n' + source
+        for a,b in [('UFS RO V3','UFS RO V4'), ('UFS FAT NXSB OK','3 UFS NXSB OK'),
+                    ('FAT OR NXSB FAILED','SYSTEM NXSB FAILED'), ('LUN0 FAT APFS','LUN0 SYSTEM APFS')]:
+            edit(a,b)
+        probe.write_text(source)
+        for part in ('ufs_init.inc', 'ufs_mount.inc'):
+            shutil.copy(parts/part, tree/'scripts')
     shutil.copy(parts/'ufs_bsd.inc', tree/'scripts')
     shutil.copy(base/'scripts/ufs-bsd.py', tree/'scripts')
     script = tree/'scripts/build-xnu-4k-baseline.sh'
