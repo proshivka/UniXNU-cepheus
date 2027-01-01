@@ -1,0 +1,77 @@
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -2236,4 +2236,8 @@
+ 	}
+ 
++	{
++		extern void nabu_mark_text(const char *, unsigned int);
++		nabu_mark_text(excpath, 2200);
++	}
+ 	/* Use excpath, which contains the copyin-ed exec path */
+ 	DTRACE_PROC1(exec, uintptr_t, excpath);
+@@ -4820,4 +4824,8 @@
+ 	}
+ 
++	if (ap == initproc) {
++		extern void nabu_mark_num(const char *, unsigned long, unsigned int);
++		nabu_mark_num("SPAWN errno ", (unsigned int)error, 2270);
++	}
+ 	/* Return to both the parent and the child? */
+ 	if (imgp != NULL && spawn_no_exec) {
+--- a/bsd/kern/kern_exit.c
++++ b/bsd/kern/kern_exit.c
+@@ -1342,5 +1342,10 @@
+ 		return EPERM;
+ 	}
+-	return sysctl_handle_int(oidp, &initproc_spawned, 0, req);
++	int error = sysctl_handle_int(oidp, &initproc_spawned, 0, req);
++	if (!error && initproc_spawned && req->newptr != 0) {
++		extern void nabu_mark_text(const char *, unsigned int);
++		nabu_mark_text("LAUNCHD MAIN CONFIRMED", 2130);
++	}
++	return error;
+ }
+ 
+--- a/osfmk/arm64/sleh.c
++++ b/osfmk/arm64/sleh.c
+@@ -1744,4 +1744,6 @@
+ 	thread_t thread = current_thread();
+ 	struct copyio_recovery_entry *recover = find_copyio_recovery_entry(state);
++	extern void nabu_mark_text(const char *, unsigned int);
++	nabu_mark_text("FAULT ENTER", 1900);
+ 
+ #ifndef CONFIG_XNUPOST
+@@ -1849,4 +1851,5 @@
+ 
+ 		if (result == KERN_SUCCESS) {
++			nabu_mark_text("VM FAULT RESOLVED", 1900);
+ 			return;
+ 		}
+@@ -1856,4 +1859,5 @@
+ 		 */
+ 		if (recover) {
++			nabu_mark_text("COPY RECOVERY", 1900);
+ 			handle_kernel_abort_recover(state, esr, fault_addr, thread, recover);
+ 			return;
+@@ -1906,4 +1910,21 @@
+ 
+ 	current_cached_proc_cred_update();
++
++	{
++		extern int proc_selfpid(void);
++		extern void nabu_mark_num(const char *, unsigned long, unsigned int);
++		static unsigned int last_unix, last_mach;
++		if (proc_selfpid() == 1) {
++			unsigned int number = trap_no < 0 ? 0u - (unsigned int)trap_no : (unsigned int)trap_no;
++			unsigned int *last = trap_no < 0 ? &last_mach : &last_unix;
++			if (__atomic_exchange_n(last, number + 1, __ATOMIC_RELAXED) != number + 1) {
++				if (trap_no < 0) {
++					nabu_mark_num("PID1 MACH ", number, 2060);
++				} else {
++					nabu_mark_num("PID1 UNIX ", number, 1980);
++				}
++			}
++		}
++	}
+ 
+ 	if (trap_no < 0) {
