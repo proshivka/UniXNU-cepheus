@@ -50,3 +50,12 @@ class ConsoleImageTests(unittest.TestCase):
             kernel.write_bytes(b"nabu-ufs-register-probe")
             with self.assertRaisesRegex(ValueError, "GPT kernel"):
                 api["payload"](root, kernel, root / "unused.adt", gpt=True)
+
+    def test_mount_rejects_gpt_kernel(self) -> None:
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            kernel = root / "mach"
+            kernel.write_bytes(b"cepheus-ufs-gpt GPT OK BOTH CRC PASS")
+            with self.assertRaisesRegex(ValueError, "UFS mount kernel"):
+                api["payload"](root, kernel, root / "unused.adt", ufs_ro=True)

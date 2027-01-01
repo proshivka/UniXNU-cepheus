@@ -97,12 +97,18 @@ def pack(fat: bytes) -> bytes:
     return bytes(result) + bytes(-len(result) % 512)
 
 
-def payload(work: Path, kernel: Path, adt: Path, *, gpt: bool = False) -> bytes:
+def payload(work: Path, kernel: Path, adt: Path, *, gpt: bool = False, ufs_ro: bool = False) -> bytes:
     folder = work / "EFI/UniXNU/Payloads"
     folder.mkdir(parents=True)
     image = kernel.read_bytes()
     config = CONFIG
-    if gpt:
+    if ufs_ro:
+        if gpt or any(marker not in image for marker in
+                      (b"cepheus-ufs-ro", b"CEPHEUS UFS RO V1", b"UFS APFS RO ROOT OK")):
+            raise ValueError("Expected the read-only cepheus UFS mount kernel")
+        config = config.replace("XNU RAM console", "Mi 9 UFS APFS read only").replace(
+            " rd=md0", " rd=md0 cepheus-ufs-ro=1")
+    elif gpt:
         if b"GPT OK BOTH CRC PASS" not in image or b"cepheus-ufs-gpt" not in image:
             raise ValueError("Expected the read-only cepheus GPT kernel")
         config = config.replace("XNU RAM console", "Mi 9 GPT read only").replace(
@@ -134,12 +140,14 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("firmware", "kernel", "adt", "output"):
         parser.add_argument(name, type=Path)
-    parser.add_argument("--gpt", action="store_true", help="Enable the RAM-only GPT reader")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--ufs-ro", action="store_true", help="Mount the UFS APFS window read-only")
+    mode.add_argument("--gpt", action="store_true", help="Enable the RAM-only GPT reader")
     args = parser.parse_args()
     firmware = args.firmware.read_bytes()
     verify_firmware(firmware)
     with tempfile.TemporaryDirectory() as tmp:
-        data = payload(Path(tmp), args.kernel, args.adt, gpt=args.gpt)
+        data = payload(Path(tmp), args.kernel, args.adt, gpt=args.gpt, ufs_ro=args.ufs_ro)
         image = repack(firmware, data)
         with args.output.open("xb") as out:
             out.write(image)
