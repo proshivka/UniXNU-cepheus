@@ -16,12 +16,27 @@ cepheus_minor(unsigned unit)
     if (ufs_major < 0 || unit >= CEPHEUS_UNITS) return NODEV;
     return makedev(ufs_major, unit);
 }
-void cepheus_publish(cepheus_reader_t);
+static unsigned ufs_opens, ufs_ioctls, ufs_reads, ufs_errors, ufs_last_ioctl;
+static void (*ufs_media_report)(void);
+void cepheus_publish(cepheus_reader_t, void (*)(void));
+void cepheus_report(void);
+void
+cepheus_report(void)
+{
+    extern void nabu_mark_num(const char *, unsigned long, unsigned int);
+    if (ufs_media_report) ufs_media_report();
+    nabu_mark_num("S1 OPEN ", __atomic_load_n(&ufs_opens, __ATOMIC_RELAXED), 1100);
+    nabu_mark_num("S1 IOCTL ", __atomic_load_n(&ufs_ioctls, __ATOMIC_RELAXED), 1180);
+    nabu_mark_num("S1 READ ", __atomic_load_n(&ufs_reads, __ATOMIC_RELAXED), 1260);
+    nabu_mark_num("S1 IO ERR ", __atomic_load_n(&ufs_errors, __ATOMIC_RELAXED), 1340);
+    nabu_mark_num("S1 UNKNOWN ", __atomic_load_n(&ufs_last_ioctl, __ATOMIC_RELAXED), 1420);
+}
 dev_t cepheus_disk(void);
 
 void
-cepheus_publish(cepheus_reader_t reader)
+cepheus_publish(cepheus_reader_t reader, void (*report)(void))
 {
+    ufs_media_report = report;
 	__atomic_store_n(&ufs_reader, reader, __ATOMIC_RELEASE);
 }
 
@@ -29,6 +44,7 @@ static int
 ufsro_open(dev_t d, int flags, __unused int type, __unused struct proc *p)
 {
 	if ((unsigned)minor(d) >= CEPHEUS_UNITS) return ENXIO;
+	if (minor(d) == 1) __atomic_fetch_add(&ufs_opens, 1, __ATOMIC_RELAXED);
 	return (flags & FWRITE) ? EROFS : 0;
 }
 
@@ -44,6 +60,7 @@ ufsro_ioctl(dev_t d, u_long cmd, caddr_t data, __unused int flag, __unused struc
 {
 	uint32_t *v = (uint32_t *)data;
 	if ((unsigned)minor(d) >= CEPHEUS_UNITS) return ENXIO;
+	if (minor(d) == 1) __atomic_fetch_add(&ufs_ioctls, 1, __ATOMIC_RELAXED);
 	switch (cmd) {
 	case DKIOCGETBLOCKSIZE: *v = (unsigned)ufsro_size(d); break;
 	case DKIOCSETBLOCKSIZE:
@@ -54,7 +71,9 @@ ufsro_ioctl(dev_t d, u_long cmd, caddr_t data, __unused int flag, __unused struc
 	case DKIOCGETBLOCKCOUNT: *(uint64_t *)data = ufs_bytes[minor(d)] / (unsigned)ufsro_size(d); break;
 	case DKIOCGETMAXBLOCKCOUNTREAD:
 	case DKIOCGETMAXSEGMENTCOUNTREAD: *(uint64_t *)data = 32; break;
-	default: return ENOTTY;
+	default:
+        if (minor(d) == 1) __atomic_store_n(&ufs_last_ioctl, (unsigned)cmd, __ATOMIC_RELAXED);
+        return ENOTTY;
 	}
 	return 0;
 }
@@ -78,7 +97,11 @@ ufsro_strategy(struct buf *bp)
 		buf_unmap(bp);
 		if (!error) buf_setresid(bp, 0);
 	}
-	if (error) buf_seterror(bp, error);
+	if (minor(d) == 1) {
+        if (buf_flags(bp) & B_READ) __atomic_fetch_add(&ufs_reads, 1, __ATOMIC_RELAXED);
+        if (error) __atomic_fetch_add(&ufs_errors, 1, __ATOMIC_RELAXED);
+    }
+    if (error) buf_seterror(bp, error);
 	buf_biodone(bp);
 }
 

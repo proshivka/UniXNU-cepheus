@@ -290,7 +290,7 @@ jobs:
             grep -aFq 'UFS RO PID1 EXEC' kernel.macho
             grep -aFq 'UFS APFS RO ROOT OK' kernel.macho
             if [ "${{ inputs.system_ro }}" = true ]; then
-              grep -aFq 'CEPHEUS UFS RO V5' kernel.macho
+              grep -aFq 'CEPHEUS UFS RO V6' kernel.macho
               grep -aFq 'SYSTEM LAUNCHD EXEC' kernel.macho
             else
               grep -aFq 'CEPHEUS UFS RO V3' kernel.macho

@@ -66,7 +66,7 @@ if '--block' in sys.argv:
     edit('finish("GPT OK BOTH CRC PASS");', '''if (!checkImage(layout.userdataFirst, layout.userdataLast))
         finish("FAT OR NXSB FAILED");
     nabu_mark_text("UFS FAT NXSB OK", 1450);
-    cepheus_publish(diskRead);''')
+    cepheus_publish(diskRead, reportMedia);''')
     edit('OSSharedPtr<IOMemoryMap> gccMap, hcMap;', 'OSSharedPtr<IOMemoryMap> gccMap;')
     edit('  cepheusReadGpt(hc, cap, status, enable);', '''  cepheusReadGpt(hc, cap, status, enable);
   return true;''')
@@ -75,7 +75,7 @@ if '--block' in sys.argv:
     probe.write_text(source)
     if system:
         source = '#define CEPHEUS_SYSTEM 1\n' + source
-        for a,b in [('UFS RO V3','UFS RO V5'), ('UFS FAT NXSB OK','3 UFS NXSB OK'),
+        for a,b in [('UFS RO V3','UFS RO V6'), ('UFS FAT NXSB OK','3 UFS NXSB OK'),
                     ('FAT OR NXSB FAILED','SYSTEM NXSB FAILED'), ('LUN0 FAT APFS','LUN0 SYSTEM APFS')]:
             edit(a,b)
         probe.write_text(source)

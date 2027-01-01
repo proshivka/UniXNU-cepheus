@@ -8,6 +8,8 @@ static const char *cepheus_step;
 static __attribute__((noreturn)) void
 cepheus_mount_stop(const char *label, int error)
 {
+    extern void cepheus_report(void);
+    cepheus_report();
     nabu_mark_text(cepheus_step, 2020);
     nabu_mark_num(label, (unsigned long)error, 2100);
     nabu_mark_text("MOUNT TEST STOPPED", 2180);
