@@ -75,7 +75,7 @@ if '--block' in sys.argv:
     probe.write_text(source)
     if system:
         source = '#define CEPHEUS_SYSTEM 1\n' + source
-        for a,b in [('UFS RO V3','UFS RO V4'), ('UFS FAT NXSB OK','3 UFS NXSB OK'),
+        for a,b in [('UFS RO V3','UFS RO V5'), ('UFS FAT NXSB OK','3 UFS NXSB OK'),
                     ('FAT OR NXSB FAILED','SYSTEM NXSB FAILED'), ('LUN0 FAT APFS','LUN0 SYSTEM APFS')]:
             edit(a,b)
         probe.write_text(source)

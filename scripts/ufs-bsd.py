@@ -86,3 +86,27 @@ if system:
         if s.count(marker) != 1:
             raise ValueError('Missing PID 1 environment')
         target.write_text(s.replace(marker, marker+'\n'+(parts/'ufs_init.inc').read_text()))
+    # Only report failures, keeping the normal VFS control flow unchanged.
+    target = bsd / 'vfs/vfs_syscalls.c'
+    s = target.read_text()
+    if 'APFS RETURN ERR ' not in s:
+        for anchor, label in [
+            ('NDINIT(&nd, LOOKUP, OP_MOUNT, FOLLOW, seg, devpath, ctx);', 'VFS DEVICE ERR '),
+            ('error = VFS_MOUNT(mp, device_vnode, fsmountargs, ctx);', 'APFS RETURN ERR '),
+        ]:
+            if s.count(anchor) != 1:
+                raise ValueError(anchor)
+            if label == 'VFS DEVICE ERR ':
+                start = s.index(anchor)
+                end = s.index('goto out1;', start)
+                if 'namei(&nd)' not in s[start:end]:
+                    raise ValueError('Unexpected device lookup')
+                s = s[:end] + 'extern void nabu_mark_num(const char *, unsigned long, unsigned int);\n' + \
+                    f'                nabu_mark_num("{label}", (unsigned long)error, 1950);\n                ' + s[end:]
+            else:
+                s = s.replace(anchor, anchor + '''
+        if (error) {
+            extern void nabu_mark_num(const char *, unsigned long, unsigned int);
+            nabu_mark_num("APFS RETURN ERR ", (unsigned long)error, 1950);
+        }''')
+        target.write_text(s)

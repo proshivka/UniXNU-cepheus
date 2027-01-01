@@ -124,15 +124,15 @@ def payload(work: Path, kernel: Path, adt: Path, *, gpt: bool = False, ufs_ro: b
     config = CONFIG
     if system is not None:
         if gpt or ufs_ro or trust_cache or not data_disk or any(m not in image for m in (
-                b"CEPHEUS UFS RO V4", b"SYSTEM LAUNCHD EXEC", b"RAM DATA RW OK",
+                b"CEPHEUS UFS RO V5", b"SYSTEM LAUNCHD EXEC", b"RAM DATA RW OK",
                 b"cepheus-ufs-ro", b"LAUNCHD MAIN CONFIRMED")):
-            raise ValueError("Expected V4 system kernel and RAM Data")
+            raise ValueError("Expected V5 system kernel and RAM Data")
         disk = data_disk.read_bytes()
         if len(disk) != 128*MIB or disk[32:48] != struct.pack("<4sIQ", b"NXSB",4096,32768):
             raise ValueError("Expected 128 MiB APFS Data")
         (folder / "ramdisk.img").write_bytes(disk)
         (folder / "kernel.macho.trustcache").write_bytes(system_cache(system))
-        config = config.replace("XNU RAM console", "Mi 9 System RO V4").replace(
+        config = config.replace("XNU RAM console", "Mi 9 System RO V5").replace(
             " rd=md0", " rd=md0 cepheus-ufs-ro=1")
     elif ufs_ro:
         if gpt or any(marker not in image for marker in
@@ -182,7 +182,7 @@ def main() -> None:
         parser.add_argument(name, type=Path)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--ufs-ro", action="store_true", help="Mount the UFS APFS window read-only")
-    mode.add_argument("--system", type=Path, help="Local 21H461 IPSW for V4")
+    mode.add_argument("--system", type=Path, help="Local 21H461 IPSW for V5")
     parser.add_argument("--data-disk", type=Path, help="Disposable 128 MiB APFS Data seed")
     mode.add_argument("--gpt", action="store_true", help="Enable the RAM-only GPT reader")
     parser.add_argument("--trust-cache", type=Path, help="Local 21H461 Update RestoreTrustCache.im4p")

@@ -93,9 +93,10 @@ cepheus_disk(void)
 	if (!__atomic_load_n(&ufs_reader, __ATOMIC_ACQUIRE)) return NODEV;
 	int maj = bdevsw_add(-1, &ufsro_switch);
 	if (maj < 0) return NODEV;
+    static const char *const names[] = {"ufsro0", "ufsro1", "ufsro2"};
     for (unsigned unit = 0; unit < CEPHEUS_UNITS; ++unit) {
         if (!devfs_make_node(makedev(maj, unit), DEVFS_BLOCK, UID_ROOT, GID_OPERATOR,
-            0400, "ufsro%u", unit)) panic("ufsro node creation failed");
+            0400, "%s", names[unit])) panic("ufsro node creation failed");
     }
     ufs_major = maj;
     return cepheus_minor(0);

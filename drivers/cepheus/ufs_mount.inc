@@ -4,11 +4,37 @@ extern dev_t mdevlookup(int);
 extern void nabu_mark_text(const char *, unsigned int);
 extern void nabu_mark_num(const char *, unsigned long, unsigned int);
 
+static const char *cepheus_step;
+static __attribute__((noreturn)) void
+cepheus_mount_stop(const char *label, int error)
+{
+    nabu_mark_text(cepheus_step, 2020);
+    nabu_mark_num(label, (unsigned long)error, 2100);
+    nabu_mark_text("MOUNT TEST STOPPED", 2180);
+    __asm__ volatile("msr daifset, #0xf" ::: "memory");
+    for (;;) __asm__ volatile("wfe");
+}
+
 static int
 cepheus_mount(proc_t p, user_addr_t scratch, const char *path, const char *device,
     dev_t expected, int readonly)
 {
+    cepheus_step = "DEVICE ID";
     if (expected == NODEV || !scratch) return ENXIO;
+    vnode_t node = NULLVP;
+    cepheus_step = "LOOKUP TARGET";
+    int err = vnode_lookup(path, 0, &node, vfs_context_current());
+    if (err) return err;
+    int valid = vnode_vtype(node) == VDIR;
+    vnode_put(node);
+    if (!valid) return ENOTDIR;
+    cepheus_step = "LOOKUP DEVICE";
+    err = vnode_lookup(device, 0, &node, vfs_context_current());
+    if (err) return err;
+    valid = vnode_vtype(node) == VBLK && vnode_specrdev(node) == expected;
+    vnode_put(node);
+    if (!valid) return ENXIO;
+    cepheus_step = "MOUNT COPYOUT";
     user64_addr_t spec = scratch + 0x160;
     uint64_t flags = readonly ? MNT_RDONLY : 0;
     uint16_t mode = 1;
@@ -25,11 +51,14 @@ cepheus_mount(proc_t p, user_addr_t scratch, const char *path, const char *devic
         copyout(device, spec, strlen(device)+1) || copyout(payload, req.data, sizeof(payload)))
         return EFAULT;
     int32_t result = 0;
-    int err = mount(p, &req, &result);
+    cepheus_step = "VFS MOUNT CALL";
+    err = mount(p, &req, &result);
     if (err) return err;
+    cepheus_step = "POST MOUNT LOOKUP";
     vnode_t vp = NULLVP;
     err = vnode_lookup(path, 0, &vp, vfs_context_current());
     if (err) return err;
+    cepheus_step = "VERIFY MOUNT";
     mount_t mp = vnode_mount(vp);
     vnode_t disk = vfs_devvp(mp);
     if (!disk || vnode_specrdev(disk) != expected || strcmp(vfs_statfs(mp)->f_fstypename,"apfs") ||
