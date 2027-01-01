@@ -6,6 +6,10 @@ on:
         description: Use an APFS root instead of the mock filesystem
         type: boolean
         default: false
+      touch:
+        description: Run the early 30-second ST FTS coordinate test on cepheus
+        type: boolean
+        default: false
       runner:
         type: choice
         default: macos-26
@@ -103,6 +107,10 @@ jobs:
       - name: Assemble tree
         run: cd UniXNU && ./unixnu tree
         timeout-minutes: 30
+
+      - name: Enable the optional Mi 9 touch test
+        if: inputs.touch
+        run: python3 scripts/inject-fts.py UniXNU/out/cepheus/tree/scripts/build-xnu-4k-baseline.sh
 
       - name: Inject macOS iig compat patch
         # History of this patch (three CI rounds):
@@ -234,6 +242,9 @@ jobs:
             for marker in 'USR ESR=' 'USR W0=' 'MIG RX=' 'USR PC=' 'USR LR='; do
               grep -aFq "$marker" console/kernel.macho
             done
+          fi
+          if [ "${{ inputs.touch }}" = true ]; then
+            grep -aFq 'CEPHEUS FTS SE17' console/kernel.macho
           fi
           cd console
           shasum -a 256 kernel.* > SHA256SUMS
