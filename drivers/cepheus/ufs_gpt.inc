@@ -70,7 +70,12 @@ static bool receiveBlock(unsigned block)
     putReg(0x58, 1);
     unsigned n = 0;
     while ((readRegister(host, 0x58) & 1) && n++ < 100000) IODelay(10);
-    if (readRegister(host, 0x58)) finish("UFS TIMEOUT");
+    if (readRegister(host, 0x58)) {
+        showHex("DOORBELL", readRegister(host, 0x58), 330);
+        showHex("UFS IS", readRegister(host, 0x20), 400);
+        showHex("UFS HCS", readRegister(host, 0x30), 470);
+        finish("UFS TIMEOUT");
+    }
     syncBuffer(false);
     const uint8_t *rsp = cmd + 512;
     showHex("OCS", list[2] & 255, 330);
@@ -108,6 +113,10 @@ static IOReturn hostRead4k(unsigned lun, uint64_t lba, unsigned blocks, uint8_t 
         (!(cap & 0x01000000) && physical + dmaBytes > 0x100000000ULL)) finish("DMA RANGE");
     bzero(buffer, dmaBytes);
     syncBuffer(true);
+    // Terminal single-CPU probe only. All allocation is complete. Keep the
+    // mock root's PID 1 from preempting polling before the final WFE stop.
+    __asm__ volatile("msr daifset, #3\n\tisb" ::: "memory");
+    showHex("GPT POLL V2", 2, 190);
     putReg(0x24, 0);
     putReg(0x60, 0);
     for (unsigned n = 0; n < 10000 && (readRegister(hc, 0x60) & 1); ++n) IODelay(10);
