@@ -59,3 +59,18 @@ class ConsoleImageTests(unittest.TestCase):
             kernel.write_bytes(b"cepheus-ufs-gpt GPT OK BOTH CRC PASS")
             with self.assertRaisesRegex(ValueError, "UFS mount kernel"):
                 api["payload"](root, kernel, root / "unused.adt", ufs_ro=True)
+
+    def test_v3_requires_original_trust_cache(self) -> None:
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            kernel = root / "mach"
+            kernel.write_bytes(b"cepheus-ufs-ro CEPHEUS UFS RO V3 UFS APFS RO ROOT OK "
+                               b"UFS RO PID1 EXEC LAUNCHD MAIN CONFIRMED")
+            with self.assertRaisesRegex(ValueError, "requires the original"):
+                api["payload"](root / "missing", kernel, root / "unused", ufs_ro=True)
+            cache = root / "cache"
+            cache.write_bytes(bytes(6097))
+            with self.assertRaisesRegex(ValueError, "differs from"):
+                api["payload"](root / "invalid", kernel, root / "unused", ufs_ro=True,
+                               trust_cache=cache)

@@ -83,6 +83,11 @@ def main():
     assert len(maps) == 1, f'expected one /chosen/memory-map, got {len(maps)}'
     mmap = maps[0]
 
+    if '--trust-cache' in sys.argv:
+        if any(k in ('TrustCache', 'RAMDisk', 'PackedRAMDisk') for k, _ in mmap['props']):
+            raise ValueError('Expected empty payload slots in stock ADT')
+        mmap['props'].append(('TrustCache', bytes(16)))
+
     existing = [p for p, _ in mmap['props'] if p in ('RAMDisk', 'PackedRAMDisk')]
     if existing and not force:
         print(f'RAMDisk already present ({existing}); nothing to do')

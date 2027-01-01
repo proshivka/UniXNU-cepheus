@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import lzma
 import re
+import runpy
 import uuid
 import zlib
 from pathlib import Path
@@ -97,16 +98,23 @@ def pack(fat: bytes) -> bytes:
     return bytes(result) + bytes(-len(result) % 512)
 
 
-def payload(work: Path, kernel: Path, adt: Path, *, gpt: bool = False, ufs_ro: bool = False) -> bytes:
+def payload(work: Path, kernel: Path, adt: Path, *, gpt: bool = False, ufs_ro: bool = False,
+            trust_cache: Path | None = None) -> bytes:
     folder = work / "EFI/UniXNU/Payloads"
     folder.mkdir(parents=True)
     image = kernel.read_bytes()
     config = CONFIG
     if ufs_ro:
         if gpt or any(marker not in image for marker in
-                      (b"cepheus-ufs-ro", b"CEPHEUS UFS RO V2", b"UFS APFS RO ROOT OK")):
+                      (b"cepheus-ufs-ro", b"CEPHEUS UFS RO V3", b"UFS APFS RO ROOT OK",
+                       b"UFS RO PID1 EXEC", b"LAUNCHD MAIN CONFIRMED")):
             raise ValueError("Expected the read-only cepheus UFS mount kernel")
-        config = config.replace("XNU RAM console", "Mi 9 UFS APFS read only").replace(
+        if trust_cache is None:
+            raise ValueError("V3 requires the original Update RestoreTrustCache.im4p")
+        api = runpy.run_path(str(Path(__file__).with_name("pack-apfs.py")))
+        cache, _ = api["bundle"](api["pinned"](trust_cache, api["TC_SHA384"])[23:])
+        (folder / "kernel.macho.trustcache").write_bytes(cache)
+        config = config.replace("XNU RAM console", "Mi 9 UFS RO PID1").replace(
             " rd=md0", " rd=md0 cepheus-ufs-ro=1")
     elif gpt:
         if b"GPT OK BOTH CRC PASS" not in image or b"cepheus-ufs-gpt" not in image:
@@ -122,7 +130,8 @@ def payload(work: Path, kernel: Path, adt: Path, *, gpt: bool = False, ufs_ro: b
     fixed = work / "console.adt"
     fixed.write_bytes(original.replace(b"rd=ufsroot0\0", b"rd=md0".ljust(12, b"\0")))
     subprocess.run([sys.executable, str(Path(__file__).with_name("adt-add-ramdisk.py")),
-                    str(fixed), str(folder / "kernel.macho.adt")], check=True)
+                    str(fixed), str(folder / "kernel.macho.adt"),
+                    *(["--trust-cache"] if ufs_ro else [])], check=True)
     fat = work / "fat.img"
     for target, size in ((fat, 96), (folder / "ramdisk.img", 4)):
         subprocess.run(["mformat", "-i", str(target), "-C", "-T", str(size*2048),
@@ -143,11 +152,15 @@ def main() -> None:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--ufs-ro", action="store_true", help="Mount the UFS APFS window read-only")
     mode.add_argument("--gpt", action="store_true", help="Enable the RAM-only GPT reader")
+    parser.add_argument("--trust-cache", type=Path, help="Local 21H461 Update RestoreTrustCache.im4p")
     args = parser.parse_args()
+    if args.ufs_ro != (args.trust_cache is not None):
+        parser.error("--ufs-ro and --trust-cache must be supplied together")
     firmware = args.firmware.read_bytes()
     verify_firmware(firmware)
     with tempfile.TemporaryDirectory() as tmp:
-        data = payload(Path(tmp), args.kernel, args.adt, gpt=args.gpt, ufs_ro=args.ufs_ro)
+        data = payload(Path(tmp), args.kernel, args.adt, gpt=args.gpt, ufs_ro=args.ufs_ro,
+                       trust_cache=args.trust_cache)
         image = repack(firmware, data)
         with args.output.open("xb") as out:
             out.write(image)
